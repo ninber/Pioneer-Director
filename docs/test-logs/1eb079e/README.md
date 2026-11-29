@@ -1,0 +1,7 @@
+# Playback and Steam marker acceptance for 1eb079e
+
+- Pulled the requested revision by fast-forward. All 32 Python tests passed. The Lua bridge was unchanged from the previous acceptance run, and UE4SS was left running without a reload.
+- Verified the interruption-message fix in the real CLI. SIGINT during the 15-second start delay returned exit status 2. Stderr and the take JSONL both included `KeyboardInterrupt`. The take logged no pose or audio events.
+- Prepared the original FILN example with pose order `1, 24, 26, 3, 5, 6, 19`. Generated each line with eSpeak NG 1.52.0 (`en-us`), then joined the 22,050 Hz mono PCM segments with 100 ms initial silence, 1.2 s gaps and 1 s trailing silence. Segment boundaries supplied the manual anchors. These are generated clip bounds and may include voice-engine trailing silence. The 34.121-second source and prepared WAV matched SHA-256 `bbda1a978ecba936e4126eb127650f82fa53e566308431b5df0524c4189da635`. The local audio and prepared take are retained under `output/acceptance-1eb079e/prepared/`.
+- Host package ydotool 1.0.4 provided both `/usr/bin/ydotool` and `/usr/bin/ydotoold`. At the check, no daemon process, active user service or listening socket was found, and `YDOTOOL_SOCKET` was unset. The daemon was not started as a workaround.
+- Awaiting manual Steam recording and decoupled Photo Mode setup. The seven-pose performance, Steam marker delivery and audiovisual timing were not measured in this test pass.

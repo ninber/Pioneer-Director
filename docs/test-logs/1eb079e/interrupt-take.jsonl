@@ -1,0 +1,3 @@
+{"event": "start", "host_monotonic": 5329.727261817, "command_lead_ms": 40, "audio_offset_ms": 0, "max_late_ms": 200, "source": "authored", "steam_markers": false, "start_delay_seconds": 15}
+{"event": "start_delay", "host_monotonic": 5329.729854344, "seconds": 15}
+{"event": "aborted", "host_monotonic": 5329.730474338, "error": "KeyboardInterrupt", "warning": "in-flight game request may have executed; inspect state before retry"}

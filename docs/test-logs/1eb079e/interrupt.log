@@ -1,0 +1,3 @@
+Starting in 15 seconds. Focus the game now.
+error: take aborted; log: output/acceptance-1eb079e/prepared/takes/de4e283f162647228a5179e294201e47.jsonl: KeyboardInterrupt
+exit 2; KeyboardInterrupt present in stderr and JSONL; no pose or audio dispatched
