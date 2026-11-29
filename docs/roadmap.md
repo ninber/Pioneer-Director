@@ -1,6 +1,6 @@
 # Research and implementation roadmap
 
-This is an ordered feasibility-first plan, not an implementation report. All milestones are open. Do not add features just because they appear in this document; establish the smallest working path first.
+This is an ordered feasibility-first plan, not an implementation report. All milestone gates remain open; a partial M2 offline skeleton is now present. Do not add features just because they appear in this document; establish the smallest working path first.
 
 ## M0 — Direct game control (blocking)
 
@@ -24,7 +24,7 @@ This is an ordered feasibility-first plan, not an implementation report. All mil
 
 ## M2 — External scene and narration preparation
 
-- [ ] Implement parser and validation for the sample scene. Keep parser and cue data independent from the game adapter.
+- [ ] Verify initial parser and validation for the sample scene (skeleton implemented). Keep parser and cue data independent from the game adapter.
 - [ ] Support imported WAV plus cue sheet first; optional local TTS adapter can generate audio and exact segment durations.
 - [ ] Build sample-aligned cue timeline with pauses and configurable gesture lead.
 - [ ] Export WAV, SRT and planned JSON. Test invalid syntax, unsupported IDs, Unicode, timing boundaries and empty scenes.
@@ -45,6 +45,8 @@ This is an ordered feasibility-first plan, not an implementation report. All mil
 ## M4 — Conditional improvements
 
 Only after the MVP:
+- [ ] Optional audio-only semantic pose selection using the reference catalog; never override authored scenarios.
+- [ ] Optional real-time microphone interpretation, outside the primary workflow.
 - [ ] Explore exposed existing animations/emotes, natural pose transitions and look-at-camera.
 - [ ] Explore word-level anchors and gesture anticipation.
 - [ ] Explore camera settings and paths using game functions, where supported.

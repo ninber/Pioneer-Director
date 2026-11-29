@@ -6,6 +6,10 @@ Research note — 2026-11-29. Proposed functionality, not a tested implementatio
 
 Accept an existing voice recording (human or synthesized) as the source of truth for a performance. Do not require regeneration, manual timing entry or a custom compiled game mod. Preserve original speech and pauses. Produce a deterministic editable scene before recording, then execute it with the existing external director/bridge architecture.
 
+## Priority
+
+Authored alignment with prerecorded narration is the primary workflow. Automatic audio-only selection is optional and must never override a scenario. Live microphone generation is deferred. The initial implementation uses strict transcript matching, not fuzzy alignment; see the development guide.
+
 ## Input modes
 
 1. **Authored alignment:** audio plus the existing pose-tagged scene. Match the spoken text to the scene's narration and preserve explicitly chosen poses. No TTS or LLM required.
@@ -35,7 +39,7 @@ Recommend faster-whisper as the initial baseline and compare against WhisperX/MF
 
 ## Automatic pose selection
 
-Build a versioned catalog from actual in-game inspection. Each entry records verified game pose ID, screenshot or human description, semantic tags (greeting, questioning, explanation, frustration, presentation, conclusion, neutral, etc.), intensity, approximate hold duration and transition limitations. Do not assume example pose numbers have these meanings until visually verified. A neutral pose must also be verified.
+Use the [wiki-based pose reference](pose-catalog.md) as an initial catalog; verify actual runtime IDs and appearances in-game. Each entry records verified game pose ID, screenshot or human description, semantic tags (greeting, questioning, explanation, frustration, presentation, conclusion, neutral, etc.), intensity, approximate hold duration and transition limitations. Do not assume example pose numbers have these meanings until visually verified. A neutral pose must also be verified.
 
 Analyze recognized clauses/sentences with neighboring context, punctuation and optional acoustic features (relative energy, pitch contour, speech rate, pause length). Acoustic cues suggest emphasis or timing; they cannot reliably identify intent on their own. A lightweight deterministic rule classifier is sufficient for an initial prototype; optional local LLM (e.g. Ollama) may return structured intent and anchor word proposals. Validate all proposals against actual word timestamps and allowed pose catalog. Never accept arbitrary commands or timestamps invented by a model.
 

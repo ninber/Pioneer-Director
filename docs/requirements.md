@@ -16,6 +16,8 @@ An external director for filming Satisfactory performances. The user composes a 
 - R06: Local single-player use. No gameplay automation, remote control service, public network listener or mandatory online TTS. The user starts and stops a take explicitly.
 - R07: Unsupported operations MUST fail explicitly with evidence. Do not claim a working pose, animation, marker or game build based on a stub, guessed function or successful unit test.
 
+- R08: An authored scenario is authoritative. Preserve every explicit pose ID and order; semantic inference must never override it. Prerecorded audio is primary; live voice and automatic pose generation are future options.
+
 ## MVP functionality
 
 | ID | Requirement | Acceptance |
@@ -33,7 +35,7 @@ An external director for filming Satisfactory performances. The user composes a 
 
 ## Script format (proposed v1)
 
-Each nonblank line begins with an asterisk-delimited command, optionally followed by spoken text. Pose cue is mandatory for the initial example, but narration-only and explicit pause/marker lines may be supported as documented extensions. UTF-8 punctuation is preserved. Pose IDs are positive user-facing integers mapped by the game adapter; supported range is discovered, not hardcoded from assumptions.
+Each nonblank line begins with an asterisk-delimited command, optionally followed by spoken text. Pose cue is mandatory for the initial example, but narration-only and explicit pause/marker lines may be supported as documented extensions. UTF-8 punctuation is preserved. Photo Mode UI IDs are integers 0–30 per the [wiki](https://satisfactory.wiki.gg/wiki/Photo_Mode#Pioneer_poses); runtime mapping and support are still to be verified.
 
 ```text
 *Pioneer Pose 1* Welcome, Pioneer!

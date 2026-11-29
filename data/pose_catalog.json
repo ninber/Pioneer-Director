@@ -1,0 +1,245 @@
+{
+  "schema": 1,
+  "source": "https://satisfactory.wiki.gg/wiki/Photo_Mode#Pioneer_poses",
+  "source_date": "2026-11-29",
+  "runtime_verified": false,
+  "poses": [
+    {
+      "id": 0,
+      "description": "Default",
+      "tags": [
+        "neutral",
+        "pause"
+      ]
+    },
+    {
+      "id": 1,
+      "description": "Wave",
+      "tags": [
+        "greeting",
+        "farewell"
+      ]
+    },
+    {
+      "id": 2,
+      "description": "Point",
+      "tags": [
+        "direction",
+        "indicate"
+      ]
+    },
+    {
+      "id": 3,
+      "description": "Finger guns",
+      "tags": [
+        "playful",
+        "confidence"
+      ]
+    },
+    {
+      "id": 4,
+      "description": "Looking",
+      "tags": [
+        "observe",
+        "search"
+      ]
+    },
+    {
+      "id": 5,
+      "description": "Dance A",
+      "tags": [
+        "celebration"
+      ]
+    },
+    {
+      "id": 6,
+      "description": "Snap fingers",
+      "tags": [
+        "idea",
+        "emphasis"
+      ]
+    },
+    {
+      "id": 7,
+      "description": "Proud stance",
+      "tags": [
+        "pride",
+        "achievement"
+      ]
+    },
+    {
+      "id": 8,
+      "description": "Seated A",
+      "tags": [
+        "rest"
+      ]
+    },
+    {
+      "id": 9,
+      "description": "Flex",
+      "tags": [
+        "strength",
+        "confidence"
+      ]
+    },
+    {
+      "id": 10,
+      "description": "Dance B",
+      "tags": [
+        "celebration"
+      ]
+    },
+    {
+      "id": 11,
+      "description": "Questioning",
+      "tags": [
+        "question",
+        "uncertainty"
+      ]
+    },
+    {
+      "id": 12,
+      "description": "Slap gesture",
+      "tags": [
+        "exasperation"
+      ]
+    },
+    {
+      "id": 13,
+      "description": "Victory",
+      "tags": [
+        "success",
+        "celebration"
+      ]
+    },
+    {
+      "id": 14,
+      "description": "Dance C",
+      "tags": [
+        "celebration"
+      ]
+    },
+    {
+      "id": 15,
+      "description": "Sleep",
+      "tags": [
+        "rest",
+        "boredom"
+      ]
+    },
+    {
+      "id": 16,
+      "description": "Dance D",
+      "tags": [
+        "celebration"
+      ]
+    },
+    {
+      "id": 17,
+      "description": "At ease",
+      "tags": [
+        "neutral",
+        "relaxed"
+      ]
+    },
+    {
+      "id": 18,
+      "description": "Kneeling",
+      "tags": [
+        "inspection",
+        "pleading"
+      ]
+    },
+    {
+      "id": 19,
+      "description": "Thumb up",
+      "tags": [
+        "approval",
+        "conclusion"
+      ]
+    },
+    {
+      "id": 20,
+      "description": "Thumb down",
+      "tags": [
+        "disapproval"
+      ]
+    },
+    {
+      "id": 21,
+      "description": "Point toward someone",
+      "tags": [
+        "address",
+        "indicate"
+      ]
+    },
+    {
+      "id": 22,
+      "description": "Stop/fighting stance",
+      "tags": [
+        "warning",
+        "stop"
+      ]
+    },
+    {
+      "id": 23,
+      "description": "Seated B",
+      "tags": [
+        "rest"
+      ]
+    },
+    {
+      "id": 24,
+      "description": "Time gesture",
+      "tags": [
+        "waiting",
+        "duration"
+      ]
+    },
+    {
+      "id": 25,
+      "description": "Prayer",
+      "tags": [
+        "hope",
+        "pleading"
+      ]
+    },
+    {
+      "id": 26,
+      "description": "Distress",
+      "tags": [
+        "frustration",
+        "surprise"
+      ]
+    },
+    {
+      "id": 27,
+      "description": "Seated C",
+      "tags": [
+        "rest"
+      ]
+    },
+    {
+      "id": 28,
+      "description": "Balancing/sneaking",
+      "tags": [
+        "caution"
+      ]
+    },
+    {
+      "id": 29,
+      "description": "Dance E",
+      "tags": [
+        "celebration"
+      ]
+    },
+    {
+      "id": 30,
+      "description": "Heart gesture",
+      "tags": [
+        "gratitude",
+        "affection"
+      ]
+    }
+  ]
+}
