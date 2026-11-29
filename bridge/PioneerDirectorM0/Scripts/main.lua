@@ -18,7 +18,7 @@ local function stopTrace()
 end
 
 local function clean(value)
-    return tostring(value):gsub("[%c]", " ")
+    return (tostring(value):gsub("[%c]", " "))
 end
 
 local function record(context, keyParam, valueParam, resetParam)

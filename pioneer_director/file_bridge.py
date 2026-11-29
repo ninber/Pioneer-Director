@@ -88,20 +88,26 @@ class FileBridge:
             if reset not in ("true", "false"):
                 raise DirectorError("invalid traced Boolean")
             rows.append({"key": key, "value": float(value), "is_reset_call": reset == "true",
-                         "component_address": address, "component_name": name})
+                         "component_address": address, "component_name": self._component_name(name)})
         return {"dropped": int(dropped), "records": rows}
+
+    @staticmethod
+    def _component_name(name: str) -> str:
+        # The first PDM1 Lua build appended gsub's replacement count.
+        return name.partition("\t")[0]
 
     def get_state(self) -> PhotoModeState:
         pose, address, name = self._request("get_state").split("\t", 2)
-        return PhotoModeState(float(pose), address, name)
+        return PhotoModeState(float(pose), address, self._component_name(name))
 
     def set_pose(self, pose: int) -> PhotoModeState:
         if type(pose) is not int or not 1 <= pose <= 26:
             raise DirectorError("only traced pose IDs 1–26 are supported")
-        value, address, name, clock_ms = self._request("set_pose", str(pose)).split("\t")
+        state, clock_ms = self._request("set_pose", str(pose)).rsplit("\t", 1)
+        value, address, name = state.split("\t", 2)
         if float(value) != pose:
             raise DirectorError("unexpected pose readback")
-        return PhotoModeState(float(value), address, name, float(clock_ms))
+        return PhotoModeState(float(value), address, self._component_name(name), float(clock_ms))
 
 
 def main() -> int:
