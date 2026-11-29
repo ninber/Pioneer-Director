@@ -1,0 +1,7 @@
+*Pioneer Pose 1* Welcome, Pioneer!
+*Pioneer Pose 24* Managing dozens of individual truck routes can be a time-consuming task.
+*Pioneer Pose 26* Sometimes it's frustrating.
+*Pioneer Pose 3* But what if your transportation network could manage itself?
+*Pioneer Pose 5* Introducing FicsIt Logistics Network — an automated transportation system for your growing factory.
+*Pioneer Pose 6* Instead of assigning vehicles to fixed routes, you simply tell the network where resources are available and where they are needed.
+*Pioneer Pose 19* The dispatcher takes care of the rest.
