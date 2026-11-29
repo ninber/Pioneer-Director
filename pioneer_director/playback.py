@@ -3,7 +3,7 @@
 pw-play is a dependency-free Linux baseline. Its process-start clock is an
 estimate, NOT a hardware presentation clock. Calibrate against recorded audio.
 """
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import fcntl
 import hashlib
 import json
@@ -17,9 +17,9 @@ from uuid import uuid4
 import wave
 
 from .file_bridge import FileBridge
-from .markers import MIN_SLACK, SteamMarkers
+from .markers import MIN_SLACK, SteamMarkers, shortcut_events
 from .preparation import wav_info
-from .scenario import DirectorError
+from .scenario import DirectorError, OpeningPose
 
 
 @dataclass(frozen=True)
@@ -38,6 +38,7 @@ class Prepared:
     frames: int
     preroll: int
     cues: tuple[Cue, ...]
+    opening_pose: OpeningPose | None = None
 
 
 def load_prepared(directory: Path) -> Prepared:
@@ -73,7 +74,15 @@ def load_prepared(directory: Path) -> Prepared:
         previous_line, previous_end, previous_target = cue.line, cue.speech_end, cue.target
     if preroll != max(0, -cues[0].target):
         raise DirectorError("prepared preroll does not match first cue")
-    return Prepared(audio, rate, frames, preroll, tuple(cues))
+    opening = None
+    if "opening_pose" in plan:
+        raw = plan["opening_pose"]
+        if (not isinstance(raw, dict) or set(raw) != {"line", "pose"}
+                or type(raw["line"]) is not int or type(raw["pose"]) is not int
+                or not 0 < raw["line"] < cues[0].line or not 0 <= raw["pose"] <= 30):
+            raise DirectorError("invalid opening pose")
+        opening = OpeningPose(**raw)
+    return Prepared(audio, rate, frames, preroll, tuple(cues), opening)
 
 
 class PipeWirePlayer:
@@ -170,11 +179,11 @@ def perform(prepared: Prepared, bridge, player, emit, *,
     """
     initial = bridge.play_state()
     emit("preflight", state=asdict(initial), clock=player.clock_kind)
-    first = prepared.cues[0]
+    first = prepared.opening_pose or prepared.cues[0]
     before = time.monotonic()
     state = bridge.play_pose(first.pose, initial)
     emit("initial_pose", line=first.line, pose=first.pose,
-         target_sample=first.target, roundtrip_ms=(time.monotonic()-before)*1000,
+         target_sample=getattr(first, "target", None), roundtrip_ms=(time.monotonic()-before)*1000,
          state=asdict(state), timing="established before audio")
     if markers is not None:
         emit("marker", line=first.line, pose=first.pose, **markers.send())
@@ -182,7 +191,8 @@ def perform(prepared: Prepared, bridge, player, emit, *,
     sleep(0.25)
     player.start()
     emit("audio_start", position_seconds=player.position())
-    for index, cue in enumerate(prepared.cues[1:], 1):
+    first_timed = 0 if prepared.opening_pose else 1
+    for index, cue in enumerate(prepared.cues[first_timed:], first_timed):
         target = cue.target / prepared.rate + audio_offset_ms / 1000
         dispatch = target - command_lead_ms / 1000
         wait_until(player, dispatch, sleep)
@@ -219,7 +229,7 @@ def perform(prepared: Prepared, bridge, player, emit, *,
 
 
 def play(directory: Path, mailbox: Path, *, command_lead_ms=40,
-         audio_offset_ms=0, max_late_ms=200, steam_markers=False, start_delay=0):
+         audio_offset_ms=0, max_late_ms=200, steam_markers=False, start_delay=0, marker_shortcut=None):
     for value, low, high, name in (
         (command_lead_ms, 0, 1000, "command lead"),
         (audio_offset_ms, -1000, 1000, "audio offset"),
@@ -229,7 +239,19 @@ def play(directory: Path, mailbox: Path, *, command_lead_ms=40,
             raise DirectorError(f"{name} must be {low}–{high} ms")
     if type(start_delay) is not int or not 0 <= start_delay <= 60:
         raise DirectorError("start delay must be 0–60 seconds")
+    if steam_markers:
+        if marker_shortcut is None:
+            raise DirectorError("--steam-markers requires --marker-shortcut (e.g. Ctrl+F8); no shortcut sent")
+        shortcut_events(marker_shortcut)
+    elif marker_shortcut is not None:
+        raise DirectorError("--marker-shortcut requires --steam-markers")
     prepared = load_prepared(directory)
+    if prepared.opening_pose:
+        # Ensure even a negative first speech cue can be dispatched on time.
+        # Extend only temporary playback silence, never the prepared WAV.
+        needed = math.ceil((command_lead_ms - audio_offset_ms + 50)
+                           * prepared.rate / 1000) - prepared.cues[0].target
+        prepared = replace(prepared, preroll=max(prepared.preroll, needed))
     bridge = FileBridge(mailbox, timeout=1)
     # Prevent cooperating director takes from overlapping. Diagnostic clients
     # still use their own per-request lock; do not run them during recording.
@@ -249,10 +271,11 @@ def play(directory: Path, mailbox: Path, *, command_lead_ms=40,
 
             emit("start", command_lead_ms=command_lead_ms, audio_offset_ms=audio_offset_ms,
                  max_late_ms=max_late_ms, source="authored", steam_markers=steam_markers,
-                 start_delay_seconds=start_delay)
+                 start_delay_seconds=start_delay, marker_shortcut=marker_shortcut,
+                 playback_preroll_samples=prepared.preroll)
             try:
                 with PipeWirePlayer(prepared) as player:
-                    markers = SteamMarkers() if steam_markers else None
+                    markers = SteamMarkers(marker_shortcut) if steam_markers else None
                     if start_delay:
                         emit("start_delay", seconds=start_delay)
                         print(f"Starting in {start_delay} seconds. Focus the game now.", flush=True)

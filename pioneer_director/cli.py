@@ -31,7 +31,8 @@ def main(argv=None) -> int:
     play.add_argument("--command-lead-ms", type=int, default=40)
     play.add_argument("--audio-offset-ms", type=int, default=0)
     play.add_argument("--max-late-ms", type=int, default=200)
-    play.add_argument("--steam-markers", action="store_true", help="opt in to Ctrl+F12 via ydotool; keep game focused")
+    play.add_argument("--steam-markers", action="store_true", help="opt in to Steam shortcut via ydotool; keep game focused")
+    play.add_argument("--marker-shortcut", help="explicit Steam shortcut, e.g. Ctrl+F8")
     play.add_argument("--start-delay", type=int, default=0, metavar="SECONDS", help="delay preflight to let you focus the game")
     args = parser.parse_args(argv)
     try:
@@ -40,12 +41,13 @@ def main(argv=None) -> int:
                 raise DirectorError("play requires --mailbox; No commands were sent.")
             log = play_take(args.prepared, args.mailbox, command_lead_ms=args.command_lead_ms,
                             audio_offset_ms=args.audio_offset_ms, max_late_ms=args.max_late_ms,
-                            steam_markers=args.steam_markers, start_delay=args.start_delay)
+                            steam_markers=args.steam_markers, start_delay=args.start_delay,
+                            marker_shortcut=args.marker_shortcut)
             print(f"Take completed; execution log: {log}")
             return 0
         scene = load(args.scene)
         if args.command == "validate":
-            print(json.dumps({"syntax_valid": True, "poses": [p.pose for p in scene.phrases],
+            print(json.dumps({"syntax_valid": True, "poses": ([scene.opening_pose.pose] if scene.opening_pose else []) + [p.pose for p in scene.phrases],
                               "phrases": len(scene.phrases), "game_support_verified": False}))
             return 0
         wav_info(args.audio)

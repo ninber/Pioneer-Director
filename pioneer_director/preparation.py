@@ -92,7 +92,8 @@ def timeline(scene: Scenario, anchors: list[Anchor], rate: int, frames: int,
     return {"schema": 1, "sample_rate": rate, "audio_frames": frames,
             "gesture_lead_ms": lead_ms,
             "preroll_samples": max(0, -cues[0]["pose_target_sample"]),
-            "cues": cues, "game_pose_mapping_verified": False}
+            "cues": cues, "game_pose_mapping_verified": False,
+            **({"opening_pose": asdict(scene.opening_pose)} if scene.opening_pose else {})}
 
 
 def srt_time(frames: int, rate: int) -> str:

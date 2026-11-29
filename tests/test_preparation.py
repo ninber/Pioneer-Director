@@ -8,7 +8,7 @@ import wave
 
 from pioneer_director.alignment import Anchor, Word, align
 from pioneer_director.cli import main
-from pioneer_director.preparation import prepare, timeline
+from pioneer_director.preparation import prepare, timeline, subtitles
 from pioneer_director.scenario import DirectorError, load, parse
 
 
@@ -22,6 +22,22 @@ class ScenarioTests(unittest.TestCase):
                        "*Pause -1*", "*Pioneer Pose 1*   "]:
             with self.subTest(source=source), self.assertRaises(DirectorError):
                 parse(source)
+
+    def test_silent_opening_does_not_create_speech(self):
+        scene = parse("*Pioneer Pose 0*\n*Pioneer Pose 1* Welcome!")
+        self.assertEqual((scene.opening_pose.line, scene.opening_pose.pose), (1, 0))
+        self.assertEqual(len(scene.phrases), 1)
+        anchors = align(scene, [Word("Welcome", .1, .5)])
+        plan = timeline(scene, anchors, 1000, 2000)
+        self.assertEqual(plan["opening_pose"], {"line": 1, "pose": 0})
+        self.assertEqual([cue["pose"] for cue in plan["cues"]], [1])
+        self.assertEqual(subtitles(plan), "1\n00:00:00,100 --> 00:00:00,500\nWelcome!\n")
+
+    def test_silent_pose_only_at_opening(self):
+        for text in ("*Pioneer Pose 0*\n*Pioneer Pose 2*\n*Pioneer Pose 1* Hi",
+                     "*Pioneer Pose 1* Hi\n*Pioneer Pose 0*"):
+            with self.assertRaisesRegex(DirectorError, "only at the opening"):
+                parse(text)
 
     def test_unicode_and_pauses(self):
         scene = parse("*Pause 0.25*\n*Pioneer Pose 0* It’s fine — yes!\n*Pause 0.5*")

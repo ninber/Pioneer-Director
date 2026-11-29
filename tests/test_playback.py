@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 from pioneer_director.file_bridge import FileBridge, PhotoModeState
 from pioneer_director.playback import Cue, Prepared, load_prepared, perform, play
-from pioneer_director.scenario import DirectorError
+from pioneer_director.scenario import DirectorError, OpeningPose
 
 
 class PlaybackTests(unittest.TestCase):
@@ -139,3 +139,20 @@ class PlaybackTests(unittest.TestCase):
                     play(root, root)
             log = next((root / "takes").glob("*.jsonl"))
             self.assertEqual(json.loads(log.read_text().splitlines()[-1])["error"], "KeyboardInterrupt")
+
+
+    def test_opening_pose_before_first_timed_cue(self):
+        self.prepared = Prepared(Path("unused.wav"), 1000, 4000, 400, (
+            Cue(2, 26, -250, 0, 500), Cue(3, 1, 750, 1000, 1500),
+            Cue(4, 19, 1750, 2000, 2500),
+        ), OpeningPose(1, 0))
+        self.player.start.side_effect = lambda: setattr(self, "now", -0.4)
+        perform(self.prepared, self.bridge, self.player, self.emit, sleep=self.sleep)
+        self.assertEqual([call.args[0] for call in self.bridge.play_pose.call_args_list], [0, 26, 1, 19])
+        self.assertEqual([fields["pose"] for name, fields in self.events if name == "ack"], [26, 1, 19])
+
+    def test_markers_require_explicit_shortcut_before_io(self):
+        with self.assertRaisesRegex(DirectorError, "requires --marker-shortcut"):
+            play(Path("missing"), Path("missing"), steam_markers=True)
+        with self.assertRaisesRegex(DirectorError, "requires --steam-markers"):
+            play(Path("missing"), Path("missing"), marker_shortcut="Ctrl+F8")
