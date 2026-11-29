@@ -44,3 +44,23 @@ The diagnostic also polls `%LOCALAPPDATA%/PioneerDirectorM0/ping.request` every 
 The host queued `m0-check-1215` before the 12:15:57 UTC reload. UE4SS logged the expected Proton directory and the pong, and the host read the exact reply `pong m0-check-1215` from `ping.reply`. This verifies one round trip through the running game's Lua runtime.
 
 The local-player handler passed the Lua syntax check and the installed copy matched the repository file. At the final log check, the game still had the passive observer build loaded. A live local-player pong and suppression of the game's rejection message require a reload and another manual console test.
+
+## File command interface
+
+The PDM1 mailbox replaces the ping prototype and the game console and hotkey routes. Use the existing private `PioneerDirectorM0` directory under the game's Proton `LOCALAPPDATA`. On this host:
+
+```bash
+mailbox="$HOME/.local/share/Steam/steamapps/compatdata/526870/pfx/drive_c/users/steamuser/AppData/Local/PioneerDirectorM0"
+python -m pioneer_director.file_bridge "$mailbox" ping
+python -m pioneer_director.file_bridge "$mailbox" trace_start
+# Manually cycle poses in Photo Mode.
+python -m pioneer_director.file_bridge "$mailbox" trace_stop
+python -m pioneer_director.file_bridge "$mailbox" get_state
+python -m pioneer_director.file_bridge "$mailbox" set_pose 19
+```
+
+The host publishes a complete request atomically with a hard link and keeps one outstanding request under an advisory lock. UE4SS polls four times per second and processes accepted commands on the game thread. Each acknowledgment has the unique request ID and a success or error result. The Python client waits at most four seconds by default. The game checks expiry before acting. A timeout leaves the outcome unknown, since a write may have occurred before the acknowledgment was lost. Query state before retrying a timed-out pose change.
+
+Trace recording is limited to `PMO_Pose` and 256 records, reports dropped events, and automatically detaches after 120 seconds. Stopping returns the records, including the key, value, reset flag, full receiver name and session-local address. Pose writes refuse to run while the trace is armed. The bridge caches the active component and resolves it again only when a requested state read or write needs a valid decoupled instance. `set_pose` is limited to previously traced IDs 1–26 and acknowledges only a successful setter return with exact readback. `get_state` reports the decoupled component state. Neither result determines whether the UI is hidden. The Python take scheduler remains separate.
+
+PDM1's Lua passed a Lua 5.5 syntax check, and all 20 Python tests passed, including the three mailbox safety tests. The installed Lua file matched the checkout. At the final log check, the game had yet to log the PDM1 startup marker. Prior live pose and ping observations above came from the predecessor probes. A new live trace, direct file-based sequence, and frame-by-frame transition measurement are pending.

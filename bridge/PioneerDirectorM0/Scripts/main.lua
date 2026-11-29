@@ -1,210 +1,172 @@
--- Disposable single-player diagnostic. Loaded manually through UE4SS.
+-- Local single-player diagnostic and explicit pose operations.
 local path = "/Script/FactoryGame.FGPhotoModeComponent:SetPMOption"
 local poseKey = "PMO_Pose"
-local poseIds = {1, 19, 26}
-local delayMs = 3000
-local preId, postId
-local activeRun
+local preId, postId, traceDeadline
+local records, dropped = {}, 0
+local component
+local busy = false
 
 local function log(message)
     print("[PioneerDirectorM0] " .. message .. "\n")
 end
 
-local function checked(action)
-    local ok, err = pcall(action)
-    if not ok then
-        activeRun = nil
-        log("error: " .. tostring(err))
-    end
-end
-
-local function unhook()
+local function stopTrace()
     if preId then
         UnregisterHook(path, preId, postId)
-        preId, postId = nil, nil
-        log("SetPMOption trace removed")
+        preId, postId, traceDeadline = nil, nil, nil
     end
 end
 
-local function cameraFor(target)
-    assert(target:IsValid() and target:GetIsPhotoModeOn()
-        and target:GetIsDecoupledCameraOn(), "active decoupled Photo Mode required")
-    local camera = target:GetPhotoModeCameraCharacter()
-    assert(camera:IsValid(), "no live Photo Mode camera character")
-    return camera
+local function clean(value)
+    return tostring(value):gsub("[%c]", " ")
 end
 
-local function trace(context, keyParam, valueParam, resetParam)
-    local ok, err = pcall(function()
-        local started = os.clock()
-        local target = context:get()
-        local key = keyParam:get()
-        if type(key) ~= "string" then
-            key = key:ToString()
-        end
-        local value, reset = valueParam:get(), resetParam:get()
-        local targetName = target:GetFullName()
-        log(string.format("target=%q key=%q value=%.9g isResetCall=%s",
-            targetName, key, value, tostring(reset)))
-        log(string.format("trace callback CPU clock %.3f ms", (os.clock() - started) * 1000))
-    end)
-    if not ok then
-        log("trace error: " .. tostring(err))
+local function record(context, keyParam, valueParam, resetParam)
+    local key = keyParam:get()
+    if type(key) ~= "string" then
+        key = key:ToString()
     end
-    -- Returning nil preserves the native return value.
-end
-
-local function gameThread(action)
-    ExecuteInGameThread(function()
-        checked(action)
-    end)
-end
-
-local function invoke(run, index)
-    ExecuteWithDelay(delayMs, function()
-        gameThread(function()
-            if activeRun ~= run then
-                return
-            end
-            local target = run.target
-            assert(cameraFor(target):GetAddress() == run.camera, "Photo Mode camera changed")
-            local value = poseIds[index]
-            local started = os.clock()
-            -- UE4SS marshals the Lua string into the reflected FString argument.
-            local accepted = target:SetPMOption(poseKey, value, false)
-            local cpuMs = (os.clock() - started) * 1000
-            local readback = target:GetOptionValueFromID(poseKey)
-            log(string.format("pose=%d value=%.9g return=%s readback=%s call CPU clock=%.3f ms",
-                poseIds[index], value, tostring(accepted), tostring(readback), cpuMs))
-            assert(accepted == true and readback == value, "setter/readback did not match")
-            if index < #poseIds then
-                invoke(run, index + 1)
-            else
-                activeRun = nil
-                log("three calls complete; compare visible poses against manual references")
-            end
-        end)
-    end)
-end
-
-local function runTest()
-    assert(not preId and not activeRun, "stop tracing and wait for any running test")
-    local target, camera
-    for _, candidate in ipairs(FindAllOf("BP_PhotoModeComponent_C") or {}) do
-        if candidate:IsValid() and candidate:GetIsPhotoModeOn()
-            and candidate:GetIsDecoupledCameraOn() then
-            assert(not target, "multiple active decoupled Photo Mode components")
-            target, camera = candidate, cameraFor(candidate)
-        end
-    end
-    assert(target, "no active decoupled Photo Mode component")
-    activeRun = {target = target, camera = camera:GetAddress()}
-    log("three-pose test queued for " .. target:GetFullName())
-    invoke(activeRun, 1)
-end
-
-local function startTrace()
-    assert(not preId and not activeRun, "trace or direct test already active")
-    preId, postId = RegisterHook(path, trace)
-    log("SetPMOption trace armed")
-end
-
-RegisterKeyBind(Key.F8, {ModifierKey.CONTROL, ModifierKey.SHIFT}, function()
-    gameThread(function()
-        if preId then
-            unhook()
-        else
-            startTrace()
-        end
-    end)
-end)
-
-RegisterKeyBind(Key.F9, {ModifierKey.CONTROL, ModifierKey.SHIFT}, function()
-    gameThread(function()
-        if activeRun then
-            activeRun = nil
-            log("three-pose test cancelled")
-        else
-            runTest()
-        end
-    end)
-end)
-
-local function pingHandler(route)
-    return function(_, args, output)
-        if #args ~= 1 or args[1] ~= "ping" then
-            return false
-        end
-        local reply = "pdm0 pong (" .. route .. ")"
-        log(reply)
-        output:Log(reply)
-        return true
-    end
-end
-
-RegisterConsoleCommandHandler("pdm0", pingHandler("viewport"))
-RegisterConsoleCommandGlobalHandler("pdm0", pingHandler("global"))
--- This game routes the command through ULocalPlayer::Exec without ProcessConsoleExec.
-RegisterULocalPlayerExecPreHook(function(_, _, command, output)
-    if command ~= "pdm0 ping" then
-        return nil, nil
-    end
-    local reply = "pdm0 pong (local player)"
-    log(reply)
-    output:Log(reply)
-    return true, false
-end)
-
-local function startFilePing()
-    local localData = os.getenv("LOCALAPPDATA")
-    if not localData or localData == "" then
-        log("file ping unavailable: LOCALAPPDATA is unset")
+    if key ~= poseKey then
         return
     end
-    local mailbox = localData .. "/PioneerDirectorM0/"
-    local requestPath = mailbox .. "ping.request"
-    local replyPath = mailbox .. "ping.reply"
-    local tempPath = mailbox .. "ping.reply.tmp"
-    log("file ping mailbox: " .. mailbox)
+    if #records >= 256 then
+        dropped = dropped + 1
+        return
+    end
+    local target = context:get()
+    records[#records + 1] = table.concat({
+        key, tostring(valueParam:get()), tostring(resetParam:get()),
+        tostring(target:GetAddress()), clean(target:GetFullName()),
+    }, "\t")
+end
 
-    LoopAsync(500, function()
-        local request = io.open(requestPath, "rb")
-        if not request then
-            return false
+local function active(target)
+    return target and target:IsValid() and target:GetIsPhotoModeOn()
+        and target:GetIsDecoupledCameraOn()
+end
+
+local function targetComponent()
+    if not active(component) then
+        component = nil
+        local found
+        for _, candidate in ipairs(FindAllOf("BP_PhotoModeComponent_C") or {}) do
+            if active(candidate) then
+                assert(not found, "multiple active decoupled Photo Mode components")
+                found = candidate
+            end
         end
-        local token = request:read(65)
-        request:close()
+        component = assert(found, "no active decoupled Photo Mode component")
+    end
+    local camera = component:GetPhotoModeCameraCharacter()
+    assert(camera and camera:IsValid(), "no valid Photo Mode camera")
+    return component
+end
+
+local function state(target, pose)
+    return table.concat({tostring(pose), tostring(target:GetAddress()),
+        clean(target:GetFullName())}, "\t")
+end
+
+local function execute(command, argument)
+    if command == "trace_start" and argument == "" then
+        assert(not preId, "trace already armed")
+        records, dropped = {}, 0
+        preId, postId = RegisterHook(path, record)
+        traceDeadline = os.time() + 120
+        return "armed"
+    elseif command == "trace_stop" and argument == "" then
+        stopTrace()
+        return tostring(dropped) .. "\n" .. table.concat(records, "\n")
+    elseif command == "get_state" and argument == "" then
+        local target = targetComponent()
+        return state(target, target:GetOptionValueFromID(poseKey))
+    elseif command == "set_pose" and argument:match("^%d%d?$") then
+        local pose = tonumber(argument)
+        assert(pose >= 1 and pose <= 26, "only traced pose IDs 1–26 are supported")
+        assert(not preId, "stop tracing before setting a pose")
+        local target = targetComponent()
+        local started = os.clock()
+        local accepted = target:SetPMOption(poseKey, pose, false)
+        local elapsed = (os.clock() - started) * 1000
+        local readback = target:GetOptionValueFromID(poseKey)
+        assert(accepted == true and readback == pose, "setter return or readback mismatch")
+        return state(target, readback) .. "\t" .. string.format("%.3f", elapsed)
+    elseif command == "ping" and argument == "" then
+        return "pong"
+    end
+    error("unsupported command or argument", 0)
+end
+
+local localData = os.getenv("LOCALAPPDATA")
+assert(localData and localData ~= "", "LOCALAPPDATA is unset")
+local mailbox = localData .. "/PioneerDirectorM0/"
+local requestPath = mailbox .. "request"
+
+local function reply(id, deadline, ok, body)
+    if os.time() >= deadline then
+        return
+    end
+    local path = mailbox .. "reply-" .. id
+    local temp = path .. ".tmp"
+    local file, err = io.open(temp, "wb")
+    if not file then
+        log("reply open failed: " .. tostring(err))
+        return
+    end
+    local written = file:write("PDM1\n", id, "\n", ok and "ok\n" or "error\n", body)
+    local closed = file:close()
+    if not written or not closed or not os.rename(temp, path) then
+        os.remove(temp)
+        log("reply publish failed for " .. id)
+    end
+end
+
+LoopAsync(250, function()
+    if busy then
+        return false
+    end
+    local file = io.open(requestPath, "rb")
+    local request
+    if file then
+        request = file:read(257)
+        file:close()
         if not os.remove(requestPath) then
             return false
         end
-        if not token or #token > 64 or not token:match("^[a-zA-Z0-9_-]+$") then
-            log("invalid file ping token")
-            return false
-        end
-
-        local reply, openError = io.open(tempPath, "wb")
-        if not reply then
-            log("file ping reply open failed: " .. tostring(openError))
-            return false
-        end
-        local written = reply:write("pong ", token, "\n")
-        local closed = reply:close()
-        if not written or not closed then
-            os.remove(tempPath)
-            log("file ping reply write failed")
-            return false
-        end
-        local published, publishError = os.rename(tempPath, replyPath)
-        if published then
-            log("file ping pong " .. token)
-        else
-            os.remove(tempPath)
-            log("file ping reply publish failed: " .. tostring(publishError))
-        end
+    end
+    if not request and not (traceDeadline and os.time() >= traceDeadline) then
         return false
+    end
+    busy = true
+    ExecuteInGameThread(function()
+        local ok, err = pcall(function()
+            if traceDeadline and os.time() >= traceDeadline then
+                stopTrace()
+                log("trace automatically detached after 120 seconds")
+            end
+            if not request then
+                return
+            end
+            local id, expiry, command, argument =
+                request:match("^PDM1\n([a-f0-9]+)\n(%d+)\n([a-z_]+)\n([^\n]*)\n$")
+            if #request > 256 or not id or #id ~= 32 or #expiry > 12 then
+                log("invalid request envelope")
+                return
+            end
+            local deadline = tonumber(expiry)
+            local now = os.time()
+            if deadline <= now or deadline > now + 30 then
+                return
+            end
+            local success, result = pcall(execute, command, argument)
+            reply(id, deadline, success, success and result or clean(result))
+        end)
+        busy = false
+        if not ok then
+            log("request processing failed: " .. tostring(err))
+        end
     end)
-end
+    return false
+end)
 
-log("loaded; pdm0 ping registered on local-player, viewport and global console routes")
-log("Ctrl+Shift+F8 toggles trace, Ctrl+Shift+F9 runs or cancels the three-pose test")
-startFilePing()
+log("PDM1 file command interface ready: " .. mailbox)
