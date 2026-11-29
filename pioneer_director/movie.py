@@ -1,6 +1,6 @@
 """Persistent timestamped narration projects, no game dependencies."""
 import argparse
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from decimal import Decimal, ROUND_HALF_UP
 import hashlib
 import json
@@ -75,6 +75,8 @@ class Line:
     text: str
     voice: str = "bm_george"
     speed: float = 1.0
+    number: int = 0
+    extra_ms: int = 0
 
     def validate(self, duration_ms):
         if not isinstance(self.id, str) or not re.fullmatch(r"[a-f0-9]{32}", self.id):
@@ -85,6 +87,10 @@ class Line:
             raise DirectorError("Invalid line text or voice")
         if type(self.speed) not in (int, float) or not math.isfinite(self.speed) or not .5 <= self.speed <= 2:
             raise DirectorError("Voice speed must be 0.5–2")
+        if type(self.number) is not int or self.number < 0:
+            raise DirectorError("Invalid marker number")
+        if type(self.extra_ms) is not int or self.extra_ms < 0:
+            raise DirectorError("Invalid segment extension")
 
     def key(self):
         # Timestamp deliberately excluded: moving a marker never requires TTS.
@@ -103,6 +109,7 @@ class Project:
     source_mtime_ns: int
     video_stream: int
     audio_stream: int | None
+    next_number: int = 1
 
     @classmethod
     def new(cls, path, video):
@@ -117,14 +124,17 @@ class Project:
     @classmethod
     def load(cls, path):
         data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or data.get("schema") != 1:
+        if not isinstance(data, dict) or data.get("schema") not in (1, 2):
             raise DirectorError("Unsupported movie project")
         try:
             project = cls(path, Path(data["video"]), data["duration_ms"],
                           [Line(**row) for row in data["lines"]], data["source_size"],
-                          data["source_mtime_ns"], data["video_stream"], data["audio_stream"])
+                          data["source_mtime_ns"], data["video_stream"], data["audio_stream"],
+                          data.get("next_number", 1))
         except (KeyError, TypeError) as exc:
             raise DirectorError("Invalid movie project") from exc
+        if data['schema'] == 1:
+            project.assign_numbers()
         project.validate()
         return project
 
@@ -137,11 +147,24 @@ class Project:
         if not self.video.is_absolute():
             raise DirectorError("Video must have an absolute path")
         ids = set()
+        numbers = set()
         for line in self.lines:
             line.validate(self.duration_ms)
             if line.id in ids:
                 raise DirectorError("Duplicate line ID")
             ids.add(line.id)
+            if line.number <= 0 or line.number in numbers:
+                raise DirectorError('Invalid or duplicate marker number')
+            numbers.add(line.number)
+        if type(self.next_number) is not int or self.next_number <= max(numbers, default=0):
+            raise DirectorError('Invalid next marker number')
+
+    def assign_numbers(self):
+        self.next_number = max(self.next_number, 1 + max((x.number for x in self.lines), default=0))
+        for line in self.ordered():
+            if line.number == 0:
+                self.lines[self.lines.index(line)] = replace(line, number=self.next_number)
+                self.next_number += 1
 
     def verify_source(self):
         stat = self.video.stat()
@@ -149,12 +172,13 @@ class Project:
             raise DirectorError("Source video changed; create a new movie project")
 
     def ordered(self):
-        return sorted(self.lines, key=lambda line: (line.start_ms, line.id))
+        return sorted(self.lines, key=lambda line: (line.start_ms, line.number, line.id))
 
     def save(self):
+        self.assign_numbers()
         self.validate()
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        data = {"schema": 1, "video": str(self.video), "duration_ms": self.duration_ms,
+        data = {"schema": 2, "next_number": self.next_number, "video": str(self.video), "duration_ms": self.duration_ms,
                 "source_size": self.source_size, "source_mtime_ns": self.source_mtime_ns,
                 "video_stream": self.video_stream, "audio_stream": self.audio_stream,
                 "lines": [asdict(line) for line in self.ordered()]}
@@ -185,31 +209,67 @@ class Project:
             raise DirectorError("Invalid phrase WAV") from exc
 
     def add(self, start_ms, text="", voice="bm_george", speed=1.0):
-        line = Line(uuid4().hex, start_ms, text, voice, speed)
+        line = Line(uuid4().hex, start_ms, text, voice, speed, self.next_number)
         line.validate(self.duration_ms)
+        self.next_number += 1
         self.lines.append(line)
         return line
+
+    def timing(self, line):
+        ordered = self.ordered()
+        index = next(i for i, item in enumerate(ordered) if item.id == line.id)
+        end = ordered[index+1].start_ms if index+1 < len(ordered) else self.duration_ms
+        slot = end - line.start_ms
+        frames = self.clip_frames(line)
+        available = slot + line.extra_ms
+        required = (frames * 1000 + RATE - 1) // RATE
+        return slot, available, required, max(0, required-available)
+
+    def output_duration_ms(self):
+        return self.duration_ms + sum(line.extra_ms for line in self.lines)
+
+    def segments(self):
+        """Contiguous source ranges with explicitly approved output durations."""
+        cursor = 0
+        ranges = []
+        ordered = self.ordered()
+        for i, line in enumerate(ordered):
+            if not line.extra_ms:
+                continue
+            end = ordered[i+1].start_ms if i+1 < len(ordered) else self.duration_ms
+            if end <= line.start_ms:
+                raise DirectorError(f"Marker #{line.number}: cannot stretch a zero-length source interval")
+            if cursor < line.start_ms:
+                ranges.append((cursor, line.start_ms, line.start_ms-cursor))
+            ranges.append((line.start_ms, end, end-line.start_ms+line.extra_ms))
+            cursor = end
+        if cursor < self.duration_ms:
+            ranges.append((cursor, self.duration_ms, self.duration_ms-cursor))
+        return ranges
 
     def schedule(self):
         if not self.lines:
             raise DirectorError("Add at least one narration line")
-        previous_end = 0
+        self.segments()
         rows = []
-        for i, line in enumerate(self.ordered(), 1):
+        offset = 0
+        ordered = self.ordered()
+        for i, line in enumerate(ordered):
             if not line.text.strip():
-                raise DirectorError(f"Line {i} at {format_time(line.start_ms)} has no narration text")
+                raise DirectorError(f"Marker #{line.number} has no narration text")
             try:
+                slot, available, required, shortage = self.timing(line)
                 frames = self.clip_frames(line)
             except DirectorError as exc:
-                raise DirectorError(f"Line {i} at {format_time(line.start_ms)}: {exc}") from exc
-            start = line.start_ms * RATE // 1000
-            end = start + frames
-            if start < previous_end:
-                raise DirectorError(f"Line {i} overlaps the previous narration. Move it, shorten text or change speed.")
-            if end > self.duration_ms * RATE // 1000:
-                raise DirectorError(f"Line {i} extends beyond the end of the movie")
-            rows.append((line, start, end))
-            previous_end = end
+                raise DirectorError(f"Marker #{line.number} at {format_time(line.start_ms)}: {exc}") from exc
+            if shortage:
+                reason = ("overlaps the next marker" if i+1 < len(ordered)
+                          else "extends beyond the end of the movie")
+                raise DirectorError(f"Marker #{line.number} {reason} by {shortage/1000:.3f}s. "
+                                    f"Shorten/regenerate the line or extend its video segment.")
+            start = (line.start_ms + offset) * RATE // 1000
+            rows.append((line, start, start+frames))
+            offset += line.extra_ms
         return rows
 
 
@@ -285,10 +345,14 @@ def build_track(project, directory):
             with wave.open(str(project.clip(line)), "rb") as source:
                 output.writeframesraw(source.readframes(end-start))
             pos = end
-        write_silence(output, project.duration_ms * RATE // 1000 - pos)
+        write_silence(output, project.output_duration_ms() * RATE // 1000 - pos)
     subtitles.write_text("\n".join(
         f"{i}\n{srt_time(start, RATE)} --> {srt_time(end, RATE)}\n{line.text}\n"
         for i, (line, start, end) in enumerate(rows, 1)), encoding="utf-8")
+    (directory / "timing.json").write_text(json.dumps({"duration_ms": project.output_duration_ms(),
+        "segments": [{"source_start_ms": a, "source_end_ms": b, "output_duration_ms": d} for a,b,d in project.segments()],
+        "markers": [{"number": line.number, "source_ms": line.start_ms, "output_sample": start,
+                     "end_sample": end} for line,start,end in rows], "sample_rate": RATE}, indent=2) + "\n")
     return track
 
 
@@ -306,19 +370,41 @@ def export(project, directory, *, movie=False, original_volume=.25):
         track = build_track(project, staging)
         if movie:
             command = [ffmpeg, "-nostdin", "-n", "-i", str(project.video), "-i", str(track)]
+            filters = []
+            stretched = any(line.extra_ms for line in project.lines)
+            if stretched:
+                # One piecewise timestamp transform. Preserve every source frame;
+                # stretched frames are held longer (no optical interpolation).
+                terms = ["PTS-STARTPTS"]
+                for a,b,d in project.segments():
+                    if d != b-a:
+                        terms.append(f"clip((PTS-STARTPTS)*TB-{a/1000:.6f},0,{(b-a)/1000:.6f})*{(d-(b-a))/(b-a):.12f}/TB")
+                filters.append(f"[0:{project.video_stream}]settb=AVTB,setpts='{'+'.join(terms)}'[video]")
             if project.audio_stream is not None and original_volume > 0:
-                # Leave headroom for the original recording. Keep original stereo
-                # (downmix multichannel) and center the mono narration.
-                filters = (f"[0:{project.audio_stream}]aresample=48000:async=1:first_pts=0,"
-                           f"aformat=channel_layouts=stereo,volume={original_volume/(1+original_volume)}[original];"
-                           f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={1/(1+original_volume)}[voice];"
-                           "[voice][original]amix=inputs=2:duration=first:normalize=0[mix]")
-                command += ["-filter_complex", filters, "-map", "[mix]"]
+                if stretched:
+                    from .movie_retime import audio_filters
+                    filters.extend(audio_filters(project.audio_stream, project.segments()))
+                    original = "[retimed]"
+                else:
+                    original = f"[0:{project.audio_stream}]"
+                filters.extend([
+                    f"{original}aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,volume={original_volume/(1+original_volume)}[original]",
+                    f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={1/(1+original_volume)}[voice]",
+                    "[voice][original]amix=inputs=2:duration=first:normalize=0[mix]",
+                ])
+                audio_map = "[mix]"
             else:
-                command += ["-map", "1:a:0"]
-            command += ["-map", f"0:{project.video_stream}", "-c:v", "copy",
-                        "-c:a", "aac", "-b:a", "192k", str(staging / "narrated.mkv")]
-            print("Muxing narrated movie; source video is not re-encoded.", flush=True)
+                audio_map = "1:a:0"
+            if filters:
+                command += ["-filter_complex", ";".join(filters)]
+            command += ["-map", audio_map, "-map", "[video]" if stretched else f"0:{project.video_stream}"]
+            if stretched:
+                command += ["-c:v", "libx264", "-preset", "fast", "-crf", "18", "-fps_mode", "vfr"]
+                print("Rendering retimed video; approved segment extensions require video re-encoding.", flush=True)
+            else:
+                command += ["-c:v", "copy"]
+                print("Muxing narrated movie; source video is not re-encoded.", flush=True)
+            command += ["-c:a", "aac", "-b:a", "192k", str(staging / "narrated.mkv")]
             process = subprocess.Popen(command)
             try:
                 code = process.wait()

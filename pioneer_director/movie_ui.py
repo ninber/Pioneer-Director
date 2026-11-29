@@ -30,6 +30,7 @@ class MovieTab:
         self.voice = tk.StringVar(value="bm_george")
         self.speed = tk.StringVar(value="1.0")
         self.original_volume = tk.StringVar(value="0.25")
+        self.timing_detail = tk.StringVar(value="Select a marker to see its timing budget.")
         self.detail = tk.StringVar(value="Left-click timeline to seek; right-click to add a marker.")
         app.heading(frame, "Movie narration", "Existing video only. Add timed lines, audition each WAV, then export narration or a new mixed movie. No game connection.")
         row = ttk.Frame(frame)
@@ -77,14 +78,19 @@ class MovieTab:
         app.button(row, "Seek to line", self.seek_selected)
         app.button(row, "Use playhead", self.move_selected)
         app.button(row, "Delete line", self.delete)
+        timing = ttk.Frame(edit)
+        timing.pack(fill="x")
+        app.button(timing, "Stretch video to fit", self.stretch)
+        app.button(timing, "Reset stretch", self.reset_stretch)
+        ttk.Label(timing, textvariable=self.timing_detail, wraplength=570).pack(side="left", fill="x", expand=True)
         self.text = tk.Text(edit, height=3, wrap="word", undo=True)
         self.text.pack(fill="x")
         table_frame = ttk.Frame(frame)
         table_frame.pack(fill="both", expand=True, pady=3)
-        columns = ("time", "length", "voice", "text", "state")
+        columns = ("number", "time", "length", "voice", "text", "state")
         self.table = ttk.Treeview(table_frame, columns=columns, show="headings", height=4, selectmode="browse")
-        for column, title, width in zip(columns, ("Start", "Length", "Voice", "Narration", "Audio"),
-                                        (118, 75, 98, 365, 90)):
+        for column, title, width in zip(columns, ("Tag", "Source start", "Length", "Voice", "Narration", "Timing"),
+                                        (48, 118, 75, 98, 300, 125)):
             self.table.heading(column, text=title)
             self.table.column(column, width=width, minwidth=45, stretch=column == "text")
         scroll = ttk.Scrollbar(table_frame, command=self.table.yview)
@@ -115,6 +121,7 @@ class MovieTab:
         self.text.delete("1.0", "end")
         if line:
             self.text.insert("1.0", line.text)
+        self.update_budget()
 
     def draft(self):
         line = self.line()
@@ -198,9 +205,9 @@ class MovieTab:
         if path:
             lines = parse_script(Path(path).read_text(encoding="utf-8-sig"),
                                  project.duration_ms, self.app.voice.get(), float(self.app.speed.get()))
-            project.lines.extend(lines)
+            added = [project.add(line.start_ms, line.text, line.voice, line.speed) for line in lines]
             project.save()
-            self.load_editor(lines[0])
+            self.load_editor(added[0])
             self.refresh()
 
     def show_source(self):
@@ -295,6 +302,58 @@ class MovieTab:
         self.load_editor(None)
         self.refresh()
 
+    def update_budget(self):
+        if self.project is None or self.selected is None:
+            self.timing_detail.set("Select a marker to see its timing budget.")
+            return
+        line = self.line()
+        try:
+            slot, available, required, shortage = self.project.timing(line)
+        except (OSError, ValueError):
+            self.timing_detail.set(f"#{line.number}: generate audio to check timing.")
+            return
+        info = (f"#{line.number}: voice {required/1000:.3f}s / available {available/1000:.3f}s")
+        if shortage:
+            info += f" — exceeds by {shortage/1000:.3f}s. Shorten text + regenerate, or stretch."
+        elif line.extra_ms:
+            info += f" — source extended {line.extra_ms/1000:.3f}s."
+        else:
+            info += " — fits."
+        self.timing_detail.set(info)
+
+    def change_extension(self, line, extra):
+        index = self.project.lines.index(line)
+        self.project.lines[index] = replace(line, extra_ms=extra)
+        try:
+            self.project.save()
+        except BaseException:
+            self.project.lines[index] = line
+            raise
+        self.refresh()
+
+    def stretch(self):
+        self.app.idle()
+        self.apply()
+        line = self.line()
+        slot, available, required, shortage = self.project.timing(line)
+        if not shortage:
+            self.app.status.set(f"Marker #{line.number} already fits.")
+            return
+        if slot <= 0:
+            raise DirectorError("Cannot stretch a zero-length source interval; choose distinct marker timestamps.")
+        extra = max(0, required-slot)
+        speed = slot/(slot+extra)
+        if messagebox.askyesno("Extend video segment",
+                f"Marker #{line.number}: extend its source segment by {extra/1000:.3f}s total "
+                f"(video speed {speed*100:.1f}%). Later output times shift; source markers and WAVs stay fixed. "
+                "The movie must be re-encoded. Apply?", parent=self.app.root):
+            self.change_extension(line, extra)
+
+    def reset_stretch(self):
+        self.app.idle()
+        self.apply()
+        self.change_extension(self.line(), 0)
+
     def refresh(self):
         if self.project is None:
             return
@@ -304,31 +363,27 @@ class MovieTab:
             if children:
                 self.table.delete(*children)
             self.clip_lengths = {}
-            previous_end = 0
             for line in self.project.ordered():
                 frames = 0
                 state = "Empty" if not line.text.strip() else "Not generated"
                 if line.text.strip():
                     try:
                         frames = self.project.clip_frames(line)
-                        state = "Ready"
-                        if line.start_ms * RATE // 1000 < previous_end:
-                            state = "Overlap"
-                        if line.start_ms * RATE // 1000 + frames > self.project.duration_ms * RATE // 1000:
-                            state = "Past end"
+                        slot, available, required, shortage = self.project.timing(line)
+                        state = f"+{shortage/1000:.3f}s over" if shortage else ("Stretched" if line.extra_ms else "Ready")
                     except (OSError, ValueError):
                         pass
                 if frames:
                     self.clip_lengths[line.id] = (frames, state)
-                    previous_end = max(previous_end, line.start_ms * RATE // 1000 + frames)
                 self.table.insert("", "end", iid=line.id, values=(
-                    format_time(line.start_ms), f"{frames/RATE:.2f} s" if frames else "—",
+                    f"#{line.number}", format_time(line.start_ms), f"{frames/RATE:.2f} s" if frames else "—",
                     line.voice, line.text.replace("\n", " "), state))
             if self.selected and self.table.exists(self.selected):
                 self.table.selection_set(self.selected)
                 self.table.see(self.selected)
         finally:
             self.loading = False
+        self.update_budget()
         self.draw()
 
     def draw(self):
@@ -344,13 +399,16 @@ class MovieTab:
             color = "#60c9a4" if clip else "#e5aa52"
             if clip:
                 frames, state = clip
-                end_x = min(width, x + frames * 1000 / RATE / total * width)
+                # Timeline stays in source coordinates; extended time is shown in the budget.
+                effective = max(0, frames * 1000 / RATE - line.extra_ms)
+                end_x = min(width, x + effective / total * width)
                 canvas.create_rectangle(x, 17, max(x+1, end_x), 26,
-                                        fill="#ef6c6c" if state != "Ready" else color, outline="")
+                                        fill="#ef6c6c" if state not in ("Ready", "Stretched") else color, outline="")
             if line.id == self.selected:
                 color = "#f6f6f6"
             canvas.create_line(x, 8, x, 43, fill=color, width=2)
             canvas.create_polygon(x-4, 7, x+4, 7, x, 15, fill=color, outline="")
+            canvas.create_text(min(width-12, x+5), 0, anchor="nw", text=f"#{line.number}", fill=color, font=("TkDefaultFont", 8))
         for i in range(5):
             x = width * i/4
             anchor = "nw" if i == 0 else "ne" if i == 4 else "n"
@@ -414,7 +472,9 @@ class MovieTab:
             self.last_export = output
             self.detail.set(f"Export saved: {output}")
             if movie:
-                self.player.open(output / "narrated.mkv")
+                # Keep the source-coordinate editor player separate from the retimed preview.
+                import subprocess
+                subprocess.Popen([executable("mpv"), "--no-config", "--", str(output / "narrated.mkv")], start_new_session=True)
         self.app.launch(command, "Movie export" if movie else "Narration export", completed)
 
     def open_export(self):

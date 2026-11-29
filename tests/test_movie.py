@@ -114,3 +114,62 @@ class MovieTests(unittest.TestCase):
         streams = json.loads(info)["streams"]
         self.assertTrue(any(s["codec_name"] == "ffv1" for s in streams))
         self.assertTrue(any(s["codec_name"] == "aac" for s in streams))
+
+
+    def test_stable_tags_and_extension_mapping(self):
+        first = self.project.add(1000, "First")
+        second = self.project.add(1200, "Second")
+        generate(self.project, renderer=self.render)
+        self.assertEqual(self.project.timing(first), (200,200,500,300))
+        extended = replace(first, extra_ms=300)
+        self.project.lines = [extended, second]
+        self.project.save()
+        reopened = Project.load(self.project.path)
+        self.assertEqual([line.number for line in reopened.ordered()], [1,2])
+        self.assertEqual(reopened.clip(first), reopened.clip(extended))
+        self.assertEqual(reopened.timing(extended), (200,500,500,0))
+        self.assertEqual(reopened.output_duration_ms(), 5300)
+        self.assertEqual([start for _,start,_ in reopened.schedule()], [RATE, RATE*3//2])
+        track = build_track(reopened, self.root/"extended")
+        with wave.open(str(track), "rb") as audio:
+            self.assertEqual(audio.getnframes(), 5300*RATE//1000)
+        reopened.lines.remove(second)
+        reopened.save()
+        third = reopened.add(500, "Earlier")
+        self.assertEqual(third.number, 3)
+        self.assertEqual([x.number for x in reopened.ordered()], [3,1])
+
+    def test_load_legacy_marker_numbers(self):
+        self.project.add(1000, "First")
+        self.project.add(2000, "Second")
+        self.project.save()
+        data = json.loads(self.project.path.read_text())
+        data["schema"] = 1
+        del data["next_number"]
+        for line in data["lines"]:
+            del line["number"]
+            del line["extra_ms"]
+        self.project.path.write_text(json.dumps(data))
+        loaded = Project.load(self.project.path)
+        self.assertEqual([x.number for x in loaded.ordered()], [1,2])
+        loaded.save()
+        self.assertEqual(Project.load(self.project.path).next_number, 3)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg unavailable")
+    def test_real_retimed_mux(self):
+        video = self.root/"retime.mkv"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "testsrc2=s=64x64:r=20:d=2", "-f", "lavfi", "-i",
+                        "sine=frequency=440:duration=2", "-c:v", "ffv1", "-c:a", "pcm_s16le",
+                        str(video)], check=True)
+        project = Project.new(self.root/"retime-project"/"project.json", video)
+        first = project.add(500, "First")
+        second = project.add(750, "Second")
+        generate(project, renderer=self.render)
+        project.lines = [replace(first, extra_ms=250), second]
+        output = self.root/"retimed"
+        export(project, output, movie=True)
+        info = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_format",
+                                                   "-of", "json", str(output/"narrated.mkv")]))
+        self.assertAlmostEqual(float(info["format"]["duration"]), 2.25, delta=.15)
+        self.assertEqual([start for _,start,_ in project.schedule()], [12000,24000])
