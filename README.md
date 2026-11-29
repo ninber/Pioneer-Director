@@ -66,6 +66,7 @@ python -m pioneer_director play examples/FILN_Intro.txt
 - [Goals and functional requirements](docs/requirements.md)
 - [Architecture and synchronization](docs/architecture.md)
 - [Research and implementation roadmap](docs/roadmap.md)
+- [Existing narration alignment and automatic pose selection](docs/audio-driven-poses.md)
 - [Example scene](examples/FILN_Intro.txt)
 
 ## Target environment and boundaries
