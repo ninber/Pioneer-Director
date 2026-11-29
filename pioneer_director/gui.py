@@ -43,6 +43,7 @@ class DirectorUI:
         self.work = Path.cwd() / "output" / "studio"
         self.work.mkdir(parents=True, exist_ok=True)
         self.status = tk.StringVar(value="Write or open a scenario.")
+        self.narration_status = tk.StringVar(value="Generate or import narration, then approve it before recording.")
         self.pose = tk.StringVar()
         self.delay = tk.StringVar(value="0.5")
         self.voice = tk.StringVar(value="bm_george")
@@ -64,8 +65,6 @@ class DirectorUI:
         self.stage3 = ttk.Frame(self.tabs, padding=12)
         for frame, title in ((self.stage1, "1  Scenario"), (self.stage2, "2  Narration"), (self.stage3, "3  Recording")):
             self.tabs.add(frame, text=title)
-        self.tabs.tab(self.stage2, state="disabled")
-        self.tabs.tab(self.stage3, state="disabled")
         self.build_scenario()
         self.build_narration()
         self.build_recording()
@@ -157,6 +156,7 @@ class DirectorUI:
     def build_recording(self):
         f = self.stage3
         self.heading(f, "Record in Satisfactory", "Start the game with the verified UE4SS bridge. Enter decoupled Photo Mode, frame the Pioneer, hide the interface and start Steam recording manually. No TTS runs in this stage.")
+        ttk.Label(f, textvariable=self.narration_status, wraplength=850).pack(anchor="w", pady=(0, 8))
         self.field(f, "Proton mailbox directory", self.mailbox, 55,
                    lambda: self.choose_dir(self.mailbox))
         ttk.Checkbutton(f, text="Send Steam timeline markers (optional)", variable=self.markers).pack(anchor="w", pady=5)
@@ -192,7 +192,7 @@ class DirectorUI:
 
     def invalidate(self, *_):
         self.approved = None
-        self.tabs.tab(self.stage3, state="disabled")
+        self.narration_status.set("Narration needs preparation or approval for the current scenario.")
 
     def edited(self, _):
         if self.editor.edit_modified():
@@ -246,7 +246,6 @@ class DirectorUI:
 
     def next_stage(self):
         self.validate()
-        self.tabs.tab(self.stage2, state="normal")
         self.tabs.select(self.stage2)
 
     def snapshot(self):
@@ -261,7 +260,12 @@ class DirectorUI:
         load_prepared(output)
         self.prepared = output
         self.generated_signature = signature
-        self.status.set("Narration ready. Listen and approve, or regenerate.")
+        if signature == self.signature():
+            self.narration_status.set("Narration ready. Approve it in the Narration tab before recording.")
+            self.status.set("Narration ready. Listen and approve, or regenerate.")
+        else:
+            self.narration_status.set("Scenario or settings changed during preparation. Prepare narration again.")
+            self.status.set("Previous narration retained; current scenario needs preparation.")
 
     def generate(self):
         self.idle()
@@ -308,8 +312,8 @@ class DirectorUI:
     def approve(self):
         self.idle()
         self.approved = self.current_take()
-        self.tabs.tab(self.stage3, state="normal")
         self.tabs.select(self.stage3)
+        self.narration_status.set("Narration approved. Ready for performance.")
         self.status.set("Narration approved. Prepare the game and start recording manually.")
 
     def record(self):
