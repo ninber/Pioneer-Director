@@ -1,0 +1,2 @@
+{"event": "start", "host_monotonic": 4605.899505684, "command_lead_ms": 40, "audio_offset_ms": 0, "max_late_ms": 200, "source": "authored"}
+{"event": "aborted", "host_monotonic": 4605.983925833, "error": "...ries\\Win64\\ue4ss\\Mods\\PioneerDirectorM0\\Scripts\\main.lua:58: no active decoupled Photo Mode component", "warning": "in-flight game request may have executed; inspect state before retry"}

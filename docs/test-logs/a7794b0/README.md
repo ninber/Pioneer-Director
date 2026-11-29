@@ -14,4 +14,4 @@ The exact Lua bridge was loaded in the existing Satisfactory process at 12:48:18
 
 Round trips were measured sequentially from the host with the monotonic clock. The p95 uses the inclusive interpolated percentile. All 80 requests completed. The directory contains the individual raw results, playback and interruption output, take event logs, and the fixture's scenario and timing inputs. Generated audio was kept out of Git.
 
-Photo Mode was still active at the final state check after interruption. Closed-mode rejection awaits the user exiting Photo Mode.
+After the user exited Photo Mode, the play CLI rejected the take with exit status 2 and the game-side error `no active decoupled Photo Mode component`. The take JSONL contains only `start` and `aborted`, confirming that no pose was sent and audio never started.
