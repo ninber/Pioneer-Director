@@ -243,6 +243,8 @@ class MovieTab:
         near = min(self.project.lines, key=lambda line: abs(line.start_ms-ms), default=None)
         if near is not None and abs(near.start_ms-ms) * width / self.project.duration_ms <= 6:
             self.apply(refresh=False)
+            # Applying the current draft can replace this very line.
+            near = next(line for line in self.project.lines if line.id == near.id)
             self.load_editor(near)
             self.refresh()
             ms = near.start_ms
