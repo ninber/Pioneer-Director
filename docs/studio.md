@@ -30,3 +30,5 @@ CLI worker can also be invoked directly:
 ### Narration diagnostics
 
 Use **Check TTS** to test the selected interpreter's dependency imports without loading the model. Generate narration reports the interpreter, dependency imports, model initialization and each phrase in the visible log, with an elapsed-time status. Failed workers display their actual error and log path. From a terminal, run the exact selected interpreter with `-m pioneer_director.tts --check`. Passing the dependency check does not prove that model weights are cached or that real synthesis succeeds. No system package changes or automatic installs are performed.
+
+The English spaCy tagger is explicitly installed by requirements.txt and validated by Check TTS before model initialization. This avoids runtime installation inside Misaki. If an older environment already attempted an automatic download, reinstall requirements.txt and retry in a new worker process. The task log is scrollable and remains visible below the tabs; dialogs show only a concise error summary. Full tracebacks remain in output/studio/*.log.

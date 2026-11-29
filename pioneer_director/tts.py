@@ -59,12 +59,17 @@ def load_dependencies():
         print(f"PyTorch {torch.__version__}; importing NumPy and Kokoro…", flush=True)
         import numpy as np
         from kokoro import KPipeline
+        import spacy
+        print("Checking installed English pronunciation model…", flush=True)
+        if not spacy.util.is_package("en_core_web_sm"):
+            raise DirectorError("English language model is missing; reinstall requirements.txt in the TTS environment.")
+        spacy.load("en_core_web_sm")
     except Exception as exc:
         raise DirectorError(
             f"TTS dependencies failed in {sys.executable}: {type(exc).__name__}: {exc}. "
             "Select a compatible Python environment with Kokoro, NumPy and CPU PyTorch installed."
         ) from exc
-    print("TTS imports OK.", flush=True)
+    print("TTS imports and English language model OK.", flush=True)
     return torch, np, KPipeline
 
 

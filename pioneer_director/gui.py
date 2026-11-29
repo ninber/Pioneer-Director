@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from .scenario import parse, DirectorError
 from .playback import load_prepared
+from .diagnostics import worker_error_summary
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MAILBOX = Path.home() / ".local/share/Steam/steamapps/compatdata/526870/pfx/drive_c/users/steamuser/AppData/Local/PioneerDirectorM0"
@@ -64,7 +65,6 @@ class DirectorUI:
         self.lead = tk.StringVar(value="250")
         self.audio_offset = tk.StringVar(value="0")
         self.tabs = ttk.Notebook(root)
-        self.tabs.pack(fill="both", expand=True, padx=12, pady=(12, 4))
         self.stage1 = ttk.Frame(self.tabs, padding=12)
         self.stage2 = ttk.Frame(self.tabs, padding=12)
         self.stage3 = ttk.Frame(self.tabs, padding=12)
@@ -74,11 +74,17 @@ class DirectorUI:
         self.build_narration()
         self.build_recording()
         footer = ttk.Frame(root, padding=(12, 4))
-        footer.pack(fill="x")
+        footer.pack(side="bottom", fill="x")
         ttk.Label(footer, textvariable=self.status, wraplength=750).pack(side="left", fill="x", expand=True)
         ttk.Button(footer, text="Stop active task", command=self.stop).pack(side="right")
-        self.log = tk.Text(root, height=7, wrap="word", state="disabled")
-        self.log.pack(fill="x", padx=12, pady=(0, 12))
+        log_frame = ttk.LabelFrame(root, text="Task log", padding=4)
+        log_frame.pack(side="bottom", fill="x", padx=12, pady=(4, 0))
+        self.log = tk.Text(log_frame, height=7, wrap="word", state="disabled")
+        scroll = ttk.Scrollbar(log_frame, command=self.log.yview)
+        self.log.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        self.log.pack(side="left", fill="both", expand=True)
+        self.tabs.pack(fill="both", expand=True, padx=12, pady=(12, 4))
         root.report_callback_exception = self.callback_error
         for var in (self.voice, self.speed, self.threads, self.gap, self.tts_python, self.lead):
             var.trace_add("write", self.invalidate)
@@ -414,10 +420,10 @@ class DirectorUI:
         if code == 0 and callback:
             self.action(callback)
         elif code != 0:
-            detail = self.last_output.strip()[-2500:] or "Worker produced no output."
+            detail = worker_error_summary(self.last_output)
             self.status.set(f"{kind} failed (exit {code}). See log below.")
             messagebox.showerror("Pioneer Director",
-                                 f"{kind} failed (exit {code}).\n\n{detail}\n\nLog: {self.worker_log}",
+                                 f"{kind} failed (exit {code}).\n\n{detail}\n\nFull details are in the task log.",
                                  parent=self.root)
 
     def stop(self):
