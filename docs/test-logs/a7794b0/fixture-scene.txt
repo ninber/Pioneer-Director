@@ -1,0 +1,4 @@
+*Pioneer Pose 1* Welcome, Pioneer.
+*Pioneer Pose 30* The new pose is thirty.
+*Pioneer Pose 0* Back to the default pose.
+*Pioneer Pose 27* That concludes the test.

@@ -1,0 +1,3 @@
+Sending SIGINT (Ctrl+C equivalent) after audio_start. Child PIDs: ['16241']
+error: take aborted; log: /tmp/pioneer-a7794b0/prepared/takes/3af7960d522142949f2f825d6c0f309e.jsonl: 
+exit: 2 events: ['start', 'preflight', 'initial_pose', 'audio_start', 'aborted'] audio children remaining: []
