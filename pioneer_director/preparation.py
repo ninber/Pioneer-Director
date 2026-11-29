@@ -1,9 +1,8 @@
 """Prepare authored cues against existing PCM WAV without modifying speech."""
 from dataclasses import asdict
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
 import hashlib
 import json
-import math
 from pathlib import Path
 import shutil
 import tempfile
@@ -14,7 +13,10 @@ from .scenario import DirectorError, Scenario
 
 
 def read_anchors(path: Path) -> list[Anchor]:
-    data = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise DirectorError(f"invalid anchor JSON in {path}: {exc}") from exc
     if not isinstance(data, list):
         raise DirectorError("anchors must be a JSON array")
     result = []
@@ -40,15 +42,15 @@ def wav_info(path: Path) -> tuple[int, int]:
                 if not chunk or len(chunk) % size:
                     raise DirectorError("truncated PCM WAV")
                 remaining -= len(chunk) // size
+            if audio.readframes(1):
+                raise DirectorError("truncated PCM WAV")
             return rate, frames
     except (wave.Error, EOFError) as exc:
         raise DirectorError("expected valid PCM WAV; convert other formats with FFmpeg") from exc
 
 
-def sample(seconds: float, rate: int) -> int:
-    if not math.isfinite(seconds):
-        raise DirectorError("timestamps must be finite")
-    return int((Decimal(str(seconds)) * rate).to_integral_value(rounding=ROUND_HALF_UP))
+def sample(seconds: Decimal, rate: int, rounding=ROUND_HALF_UP) -> int:
+    return int((seconds * rate).to_integral_value(rounding=rounding))
 
 
 def timeline(scene: Scenario, anchors: list[Anchor], rate: int, frames: int,
@@ -59,15 +61,23 @@ def timeline(scene: Scenario, anchors: list[Anchor], rate: int, frames: int,
         raise DirectorError("gesture lead must be an integer between -10000 and 10000 ms")
     if [a.line for a in anchors] != [p.line for p in scene.phrases]:
         raise DirectorError("anchors must match each scenario speech line exactly, in order")
-    lead = sample(lead_ms / 1000, rate)
+    lead = sample(Decimal(lead_ms) / 1000, rate)
     previous_end = 0
+    previous_end_seconds = Decimal(0)
     cues = []
     for phrase, anchor in zip(scene.phrases, anchors):
-        start, end = sample(anchor.start, rate), sample(anchor.end, rate)
-        if anchor.start < 0 or start < previous_end or end <= start or end > frames:
+        start_seconds = Decimal(str(anchor.start))
+        end_seconds = Decimal(str(anchor.end))
+        if not start_seconds.is_finite() or not end_seconds.is_finite():
+            raise DirectorError(f"line {phrase.line}: timestamps must be finite")
+        if (start_seconds < previous_end_seconds or end_seconds <= start_seconds
+                or end_seconds * rate > frames):
             raise DirectorError(f"line {phrase.line}: invalid, overlapping or out-of-audio anchor")
+        start, end = sample(start_seconds, rate), sample(end_seconds, rate)
+        if end <= start:
+            raise DirectorError(f"line {phrase.line}: anchor contains no audio samples")
         gap = start - previous_end
-        if gap < sample(float(phrase.pause_before), rate):
+        if gap < sample(phrase.pause_before, rate, ROUND_CEILING):
             raise DirectorError(f"line {phrase.line}: recorded pause shorter than scenario requires")
         target = start - lead
         if target >= end:
@@ -76,7 +86,8 @@ def timeline(scene: Scenario, anchors: list[Anchor], rate: int, frames: int,
                      "source": "authored", "speech_start_sample": start,
                      "speech_end_sample": end, "pose_target_sample": target})
         previous_end = end
-    if frames - previous_end < sample(float(scene.trailing_pause), rate):
+        previous_end_seconds = end_seconds
+    if frames - previous_end < sample(scene.trailing_pause, rate, ROUND_CEILING):
         raise DirectorError("recorded trailing pause shorter than scenario requires")
     return {"schema": 1, "sample_rate": rate, "audio_frames": frames,
             "gesture_lead_ms": lead_ms,

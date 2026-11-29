@@ -46,14 +46,14 @@
     },
     {
       "id": 5,
-      "description": "Dance A",
+      "description": "Dance-like stance 1",
       "tags": [
         "celebration"
       ]
     },
     {
       "id": 6,
-      "description": "Snap fingers",
+      "description": "Finger-snap stance",
       "tags": [
         "idea",
         "emphasis"
@@ -84,7 +84,7 @@
     },
     {
       "id": 10,
-      "description": "Dance B",
+      "description": "Dance-like stance 2",
       "tags": [
         "celebration"
       ]
@@ -114,7 +114,7 @@
     },
     {
       "id": 14,
-      "description": "Dance C",
+      "description": "Dance-like stance 3",
       "tags": [
         "celebration"
       ]
@@ -129,7 +129,7 @@
     },
     {
       "id": 16,
-      "description": "Dance D",
+      "description": "Dance-like stance 4",
       "tags": [
         "celebration"
       ]
@@ -206,7 +206,7 @@
     },
     {
       "id": 26,
-      "description": "Distress",
+      "description": "No or startled gesture",
       "tags": [
         "frustration",
         "surprise"
@@ -228,7 +228,7 @@
     },
     {
       "id": 29,
-      "description": "Dance E",
+      "description": "Dance-like stance 5",
       "tags": [
         "celebration"
       ]
