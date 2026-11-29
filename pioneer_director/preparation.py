@@ -114,7 +114,8 @@ def subtitles(plan: dict) -> str:
 
 
 def prepare(scene: Scenario, audio: Path, anchors: list[Anchor], output: Path,
-            lead_ms: int = 250, *, alignment_source: str = "manual") -> dict:
+            lead_ms: int = 250, *, alignment_source: str = "manual",
+            phrase_audio: Path | None = None, synthesis: dict | None = None) -> dict:
     if output.exists():
         raise DirectorError("output already exists; choose a new take directory")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -130,6 +131,10 @@ def prepare(scene: Scenario, audio: Path, anchors: list[Anchor], output: Path,
         (stage / "timeline.json").write_text(json.dumps(plan, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         (stage / "subtitles.srt").write_text(subtitles(plan), encoding="utf-8")
         (stage / "anchors.json").write_text(json.dumps([asdict(a) for a in anchors], indent=2) + "\n", encoding="utf-8")
+        if phrase_audio is not None:
+            shutil.copytree(phrase_audio, stage / "phrases")
+        if synthesis is not None:
+            (stage / "synthesis.json").write_text(json.dumps(synthesis, indent=2) + "\n", encoding="utf-8")
         if output.exists():
             raise DirectorError("output already exists")
         stage.rename(output)

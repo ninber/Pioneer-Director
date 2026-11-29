@@ -14,6 +14,15 @@ from .preparation import prepare
 from .scenario import DirectorError, load
 
 RATE = 24000
+VOICES = ("bm_george", "bm_lewis", "bf_emma", "bf_isabella", "af_heart", "am_michael")
+
+
+def write_pcm(path, data):
+    if not isinstance(data, bytes) or not data or len(data) % 2:
+        raise DirectorError("invalid synthesized PCM")
+    with wave.open(str(path), "wb") as audio:
+        audio.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
+        audio.writeframes(data)
 
 
 def frames_for(seconds):
@@ -27,6 +36,9 @@ def assemble(scene, render, output, *, gap=.35, lead_ms=250, metadata=None):
     with tempfile.TemporaryDirectory(prefix="pioneer-tts-") as temp:
         wav = Path(temp) / "source.wav"
         anchors = []
+        clips = Path(temp) / "phrases"
+        clips.mkdir()
+        manifest = []
         position = 0
         with wave.open(str(wav), "wb") as audio:
             audio.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
@@ -39,6 +51,10 @@ def assemble(scene, render, output, *, gap=.35, lead_ms=250, metadata=None):
                 data = render(phrase.text)
                 if not isinstance(data, bytes) or not data or len(data) % 2:
                     raise DirectorError(f"line {phrase.line}: invalid synthesized PCM")
+                filename = f"{i+1:03}_pose{phrase.pose:02}.wav"
+                write_pcm(clips / filename, data)
+                manifest.append({"line": phrase.line, "pose": phrase.pose, "text": phrase.text,
+                                 "file": f"phrases/{filename}", "frames": len(data)//2})
                 start = position
                 audio.writeframesraw(data)
                 position += len(data) // 2
@@ -46,8 +62,9 @@ def assemble(scene, render, output, *, gap=.35, lead_ms=250, metadata=None):
                 print(f"Rendered phrase {i+1}/{len(scene.phrases)} (line {phrase.line})", flush=True)
             # Keep trailing room for the last gesture and avoid rounded EOF anchors.
             audio.writeframesraw(b"\0\0" * frames_for(max(scene.trailing_pause, Decimal(".5"))))
-        plan = prepare(scene, wav, anchors, output, lead_ms, alignment_source="synthesized-segment-bounds")
-        (output / "synthesis.json").write_text(json.dumps(metadata or {}, indent=2) + "\n", encoding="utf-8")
+        (clips / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        plan = prepare(scene, wav, anchors, output, lead_ms, alignment_source="synthesized-segment-bounds",
+                       phrase_audio=clips, synthesis=metadata or {})
         return plan
 
 
@@ -73,23 +90,21 @@ def load_dependencies():
     return torch, np, KPipeline
 
 
-def synthesize(scene_path, output, *, voice="bm_george", speed=1., threads=4, gap=.35, lead_ms=250):
-    if voice not in ("bm_george", "bm_lewis", "bf_emma", "bf_isabella", "af_heart", "am_michael"):
-        raise DirectorError("unsupported voice")
-    if not math.isfinite(speed) or not .5 <= speed <= 2:
-        raise DirectorError("speed must be 0.5–2")
-    if not 1 <= threads <= 16:
+def make_renderer(threads=4):
+    if type(threads) is not int or not 1 <= threads <= 16:
         raise DirectorError("CPU threads must be 1–16")
-    scene = load(scene_path)
-    if output.exists():
-        raise DirectorError("output already exists")
     torch, np, KPipeline = load_dependencies()
     torch.set_num_threads(threads)
     torch.set_num_interop_threads(1)
-    print(f"Loading Kokoro model and language resources for {voice} on CPU ({threads} threads). First run may download model weights.", flush=True)
-    pipeline = KPipeline(lang_code=voice[0], device="cpu")
-    print("Kokoro pipeline initialized; generating narration (voice weights may download on first phrase).", flush=True)
-    def render(text):
+    pipelines = {}
+    def render(text, voice, speed):
+        if voice not in VOICES or not math.isfinite(speed) or not .5 <= speed <= 2:
+            raise DirectorError("unsupported voice or speed outside 0.5–2")
+        lang = voice[0]
+        if lang not in pipelines:
+            print(f"Loading Kokoro {lang} pronunciation pipeline on CPU ({threads} threads)…", flush=True)
+            pipelines[lang] = KPipeline(lang_code=lang, device="cpu")
+        pipeline = pipelines[lang]
         pieces = []
         with torch.inference_mode():
             for _, _, audio in pipeline(text, voice=voice, speed=speed):
@@ -100,7 +115,15 @@ def synthesize(scene_path, output, *, voice="bm_george", speed=1., threads=4, ga
                     raise DirectorError("Kokoro returned invalid samples")
                 pieces.append((np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes())
         return b"".join(pieces)
-    return assemble(scene, render, output, gap=gap, lead_ms=lead_ms,
+    return render
+
+
+def synthesize(scene_path, output, *, voice="bm_george", speed=1., threads=4, gap=.35, lead_ms=250):
+    scene = load(scene_path)
+    if output.exists():
+        raise DirectorError("output already exists")
+    render = make_renderer(threads)
+    return assemble(scene, lambda text: render(text, voice, speed), output, gap=gap, lead_ms=lead_ms,
                     metadata={"engine": "kokoro", "voice": voice, "speed": speed,
                               "device": "cpu", "threads": threads, "gap_seconds": gap})
 
