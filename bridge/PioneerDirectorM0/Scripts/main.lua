@@ -131,13 +131,27 @@ local function runTest(args)
     invoke(activeRun, 1)
 end
 
-RegisterConsoleCommandHandler("pdm0", function(_, args)
+local function startTrace()
+    assert(not preId and not activeRun, "trace or direct test already active")
+    observations = {}
+    preId, postId = RegisterHook(path, trace)
+    log("SetPMOption trace armed")
+end
+
+RegisterKeyBind(Key.F8, {ModifierKey.CONTROL, ModifierKey.SHIFT}, function()
+    gameThread(function()
+        if preId then
+            unhook()
+        else
+            startTrace()
+        end
+    end)
+end)
+
+RegisterConsoleCommandGlobalHandler("pdm0", function(_, args)
     gameThread(function()
         if args[1] == "trace" then
-            assert(not preId and not activeRun, "trace or direct test already active")
-            observations = {}
-            preId, postId = RegisterHook(path, trace)
-            log("SetPMOption trace armed")
+            startTrace()
         elseif args[1] == "stop" then
             activeRun = nil
             unhook()
@@ -150,4 +164,4 @@ RegisterConsoleCommandHandler("pdm0", function(_, args)
     return true
 end)
 
-log("loaded; idle until pdm0 trace")
+log("loaded; Ctrl+Shift+F8 toggles trace, or use pdm0 trace")
