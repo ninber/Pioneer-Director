@@ -81,3 +81,7 @@ An authored scenario always takes precedence over inferred gestures. Existing na
 Initial target: Satisfactory on Steam under Proton, on Linux (Bazzite/KDE Wayland). Windows support may follow, but is not a prerequisite for the first usable version. UE4SS compatibility, actual callable game functions, hidden-UI behavior, animation transitions and recording behavior are all research items. No multiplayer automation, factory gameplay automation, save modification or FILN dependency is planned.
 
 The tool is unofficial and not affiliated with Coffee Stain Studios or Valve. No license choice is implied by this planning document; select a license explicitly before distributing implementation code.
+
+## Desktop studio
+
+Run `python -m pioneer_director.gui` for the initial three-stage desktop workflow (scenario, narration approval, recording). Kokoro CPU speech synthesis defaults to `bm_george` and runs in a separate worker; the recording process uses prepared WAV only. See [setup and limitations](docs/studio.md). Host UI and real TTS still require verification.

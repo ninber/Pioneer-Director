@@ -11,3 +11,5 @@ output/
 *.flac
 *.m4a
 *.mp4
+
+.venv-tts/

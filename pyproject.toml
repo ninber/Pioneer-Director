@@ -11,9 +11,11 @@ dependencies = []
 
 [project.optional-dependencies]
 asr = ["faster-whisper>=1.1,<2"]
+tts = ["kokoro>=0.9.4,<1", "numpy", "torch"]
 
 [project.scripts]
 pioneer-director = "pioneer_director.cli:main"
+pioneer-director-ui = "pioneer_director.gui:main"
 
 [tool.setuptools.packages.find]
 include = ["pioneer_director*"]
