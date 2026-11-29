@@ -4,10 +4,10 @@ from pathlib import Path
 import tempfile
 import unittest
 import wave
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from pioneer_director.file_bridge import FileBridge, PhotoModeState
-from pioneer_director.playback import Cue, Prepared, load_prepared, perform
+from pioneer_director.playback import Cue, Prepared, load_prepared, perform, play
 from pioneer_director.scenario import DirectorError
 
 
@@ -100,3 +100,42 @@ class PlaybackTests(unittest.TestCase):
         bridge._request.return_value = "0\t123\tcomponent\t999\t1.0"
         with self.assertRaisesRegex(DirectorError, "did not match"):
             bridge.play_pose(0, self.initial)
+
+
+    def test_markers_after_ack_and_failure_nonfatal(self):
+        marker = Mock()
+        marker.send.return_value = {"status": "failed", "reason": "no daemon"}
+        self.player.start.side_effect = lambda: setattr(self, "now", -0.25)
+        perform(self.prepared, self.bridge, self.player, self.emit,
+                sleep=self.sleep, markers=marker)
+        self.assertEqual(marker.send.call_count, 3)
+        events = [name for name, _ in self.events]
+        self.assertEqual(events, ["preflight", "initial_pose", "marker", "audio_start",
+                                  "dispatch", "ack", "marker", "dispatch", "ack",
+                                  "marker", "audio_finished", "final_state"])
+        self.player.finish.assert_called_once()
+
+    def test_close_cues_skip_marker(self):
+        self.prepared = Prepared(Path("unused.wav"), 1000, 4000, 250, (
+            Cue(1, 26, -250, 0, 500), Cue(2, 1, 750, 1000, 1100),
+            Cue(3, 19, 850, 1100, 2500),
+        ))
+        marker = Mock()
+        marker.send.return_value = {"status": "shortcut_sent"}
+        self.player.start.side_effect = lambda: setattr(self, "now", -0.25)
+        perform(self.prepared, self.bridge, self.player, self.emit,
+                sleep=self.sleep, markers=marker)
+        self.assertEqual(marker.send.call_count, 2)
+        self.assertEqual([fields["status"] for event, fields in self.events if event == "marker"],
+                         ["shortcut_sent", "skipped", "shortcut_sent"])
+
+    def test_interrupt_has_terminal_detail_and_log(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("pioneer_director.playback.load_prepared", return_value=self.prepared), \
+                    patch("pioneer_director.playback.PipeWirePlayer"), \
+                    patch("pioneer_director.playback.perform", side_effect=KeyboardInterrupt):
+                with self.assertRaisesRegex(DirectorError, "KeyboardInterrupt"):
+                    play(root, root)
+            log = next((root / "takes").glob("*.jsonl"))
+            self.assertEqual(json.loads(log.read_text().splitlines()[-1])["error"], "KeyboardInterrupt")

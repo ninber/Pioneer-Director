@@ -17,6 +17,7 @@ from uuid import uuid4
 import wave
 
 from .file_bridge import FileBridge
+from .markers import MIN_SLACK, SteamMarkers
 from .preparation import wav_info
 from .scenario import DirectorError
 
@@ -161,7 +162,7 @@ def wait_until(player, target: float, sleep=time.sleep):
 
 def perform(prepared: Prepared, bridge, player, emit, *,
             command_lead_ms: int = 40, audio_offset_ms: int = 0,
-            max_late_ms: int = 200, sleep=time.sleep):
+            max_late_ms: int = 200, sleep=time.sleep, markers=None):
     """Execute exactly the authored cues; no semantic selector is involved.
 
     Timing error is acknowledgment relative to target on the estimated clock,
@@ -175,11 +176,13 @@ def perform(prepared: Prepared, bridge, player, emit, *,
     emit("initial_pose", line=first.line, pose=first.pose,
          target_sample=first.target, roundtrip_ms=(time.monotonic()-before)*1000,
          state=asdict(state), timing="established before audio")
+    if markers is not None:
+        emit("marker", line=first.line, pose=first.pose, **markers.send())
     # Allow the native blend to settle. The actual transition is not measured.
     sleep(0.25)
     player.start()
     emit("audio_start", position_seconds=player.position())
-    for cue in prepared.cues[1:]:
+    for index, cue in enumerate(prepared.cues[1:], 1):
         target = cue.target / prepared.rate + audio_offset_ms / 1000
         dispatch = target - command_lead_ms / 1000
         wait_until(player, dispatch, sleep)
@@ -194,6 +197,17 @@ def perform(prepared: Prepared, bridge, player, emit, *,
              roundtrip_ms=(ack-sent)*1000, acknowledgment_error_ms=late, state=asdict(state))
         if late > max_late_ms:
             raise DirectorError(f"line {cue.line}: pose acknowledgment late by {late:.1f} ms")
+        if markers is not None:
+            if index + 1 < len(prepared.cues):
+                next_dispatch = (prepared.cues[index + 1].target / prepared.rate
+                                 + (audio_offset_ms - command_lead_ms) / 1000)
+            else:
+                next_dispatch = float("inf")
+            if next_dispatch - player.position() < MIN_SLACK:
+                emit("marker", line=cue.line, pose=cue.pose, status="skipped",
+                     reason="preserve next authored pose deadline")
+            else:
+                emit("marker", line=cue.line, pose=cue.pose, **markers.send())
     player.finish()
     emit("audio_finished")
     final = bridge.play_state()
@@ -205,7 +219,7 @@ def perform(prepared: Prepared, bridge, player, emit, *,
 
 
 def play(directory: Path, mailbox: Path, *, command_lead_ms=40,
-         audio_offset_ms=0, max_late_ms=200):
+         audio_offset_ms=0, max_late_ms=200, steam_markers=False, start_delay=0):
     for value, low, high, name in (
         (command_lead_ms, 0, 1000, "command lead"),
         (audio_offset_ms, -1000, 1000, "audio offset"),
@@ -213,6 +227,8 @@ def play(directory: Path, mailbox: Path, *, command_lead_ms=40,
     ):
         if type(value) is not int or not low <= value <= high:
             raise DirectorError(f"{name} must be {low}–{high} ms")
+    if type(start_delay) is not int or not 0 <= start_delay <= 60:
+        raise DirectorError("start delay must be 0–60 seconds")
     prepared = load_prepared(directory)
     bridge = FileBridge(mailbox, timeout=1)
     # Prevent cooperating director takes from overlapping. Diagnostic clients
@@ -232,14 +248,21 @@ def play(directory: Path, mailbox: Path, *, command_lead_ms=40,
                 log.flush()
 
             emit("start", command_lead_ms=command_lead_ms, audio_offset_ms=audio_offset_ms,
-                 max_late_ms=max_late_ms, source="authored")
+                 max_late_ms=max_late_ms, source="authored", steam_markers=steam_markers,
+                 start_delay_seconds=start_delay)
             try:
                 with PipeWirePlayer(prepared) as player:
+                    markers = SteamMarkers() if steam_markers else None
+                    if start_delay:
+                        emit("start_delay", seconds=start_delay)
+                        print(f"Starting in {start_delay} seconds. Focus the game now.", flush=True)
+                        time.sleep(start_delay)
                     perform(prepared, bridge, player, emit, command_lead_ms=command_lead_ms,
-                            audio_offset_ms=audio_offset_ms, max_late_ms=max_late_ms)
+                            audio_offset_ms=audio_offset_ms, max_late_ms=max_late_ms, markers=markers)
             except (Exception, KeyboardInterrupt) as exc:
-                emit("aborted", error=str(exc) or type(exc).__name__,
+                detail = str(exc) or type(exc).__name__
+                emit("aborted", error=detail,
                      warning="in-flight game request may have executed; inspect state before retry")
-                raise DirectorError(f"take aborted; log: {logpath}: {exc or type(exc).__name__}") from exc
+                raise DirectorError(f"take aborted; log: {logpath}: {detail}") from exc
             emit("complete")
         return logpath

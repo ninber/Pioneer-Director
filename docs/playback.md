@@ -24,8 +24,21 @@ pw-play uses a process-start monotonic estimate, not a device presentation clock
 
 The Lua polling interval was reduced from 250 to 40 ms; Python waits in 10 ms increments. These are proposed latency improvements; frame-time impact and actual round-trip distribution need measurement. The bridge now accepts all 31 traced UI values; direct ordinary writes of 0 and 27–30 need runtime verification. No claim that reset-specific behavior is reproduced.
 
-Each attempt records independent JSONL under prepared/takes. Compare dispatch, acknowledgment and target times, and the final state. A completed run means the process finished normally and the final readback matched; it does not prove recorded audio, visible transitions or sync accuracy. Capture routing, Steam markers, exact audio presentation clock, robust abort cancellation and ASR remain follow-up tasks. No game-side hooks are left active during normal playback.
+Each attempt records independent JSONL under prepared/takes. Compare dispatch, acknowledgment and target times, and the final state. A completed run means the process finished normally and the final readback matched; it does not prove recorded audio, visible transitions or sync accuracy. Capture routing, actual Steam marker delivery, exact audio presentation clock, robust abort cancellation and ASR remain follow-up tasks. No game-side hooks are left active during normal playback.
 
 ## Codex runtime acceptance
 
 Run existing and new unit tests. Check Lua syntax, deploy and reload. Use a short existing spoken recording with authored anchors, test the original sequence if available, capture video, measure cue errors and round trips, test stop/Photo Mode exit, verify no unwanted gameplay or frame-time regression. Report raw logs and observations rather than redesigning code. Do not automate UI, modify FILN or compile anything.
+
+
+## Runtime baseline and optional Steam markers
+
+The [a7794b0 acceptance report](test-logs/a7794b0/README.md) records 25 passing host tests, all 31 pose writes, wrong-identity rejection, a complete spoken take and interruption/closed-mode rejection. All 80 measured mailbox round trips succeeded; median about 32 ms and maximum about 74 ms. Timed acknowledgments were 12.6–32.3 ms late on the estimated audio clock. Keep the 40 ms bridge poll interval until recorded timing or frame measurements justify a change. The owner's visible native blend estimate was 100–200 ms; recorded audiovisual timing remains unmeasured.
+
+Steam markers are explicitly opt-in and use the default Ctrl+F12 shortcut via ydotool 1.x, with its existing ydotoold daemon. No tool installation, daemon startup, sudo, focus manipulation or game UI automation is performed by Pioneer Director. Verify Steam's shortcut and that recording is enabled. Steam's capture settings may need to include desktop/system audio for external pw-play narration; verify this in a test clip. Start recording manually. If launching from a terminal, allow a short focus delay and manually switch to the game:
+
+    python -m pioneer_director play --prepared output/take-001 --mailbox "$mailbox" --steam-markers --start-delay 5
+
+The shortcut is global input to the currently focused window; keep Satisfactory focused throughout and do not hold Ctrl or F12 yourself. The tool cannot verify focus or Steam's receipt. The option is off by default. A marker is attempted only after a confirmed pose write (first pose before audio; later poses after timed acknowledgment). If the next dispatch is too close, skip the marker rather than jeopardize authored timing. A failed or unavailable shortcut is logged and does not abort the take; after a failed attempt the sender tries to release its chord and disables further attempts. A timeout can leave delivery uncertain. No Steam marker is ever claimed confirmed solely because ydotool exited successfully. Verify actual marker count in the recording timeline.
+
+References: [Steam Game Recording FAQ](https://help.steampowered.com/en/faqs/view/23B7-49AD-4A28-9590), [ydotool key command source](https://github.com/ReimuNotMoe/ydotool/blob/master/Client/tool_key.c). The new marker path and start-delay option require host verification; no Lua changes are needed.

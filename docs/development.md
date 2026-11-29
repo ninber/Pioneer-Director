@@ -33,8 +33,8 @@ The baseline aligner requires the complete recognized transcript to match normal
 
 Each anchor has the shape {"line": 1, "start": 0.5, "end": 1.9}; supply one per spoken line. These numbers are examples, not measured narration. Pauses are minimum constraints, not audio edits. Default gesture lead is 250 ms; --lead-ms accepts a signed integer.
 
-Outputs: exact copied narration.wav, timeline.json with sample indices and audio hash, anchors.json and subtitles.srt. Prepared data is NOT runtime verification. An experimental live scheduler now exists; see [playback instructions](playback.md). Steam markers are not implemented. No automatic semantic selector or real-time processing is implemented.
+Outputs: exact copied narration.wav, timeline.json with sample indices and audio hash, anchors.json and subtitles.srt. Prepared data is NOT runtime verification. An experimental live scheduler now exists; see [playback instructions](playback.md). Optional Steam marker shortcuts are implemented but not yet verified in the Steam timeline. No automatic semantic selector or real-time processing is implemented.
 
 ## Next steps
 
-M0 pose access was proven in the host experiments. The guarded scheduler and shorter poll interval now require live validation. Improve ASR alignment against real recordings (confidence, acronyms, word boundary errors, user review). Implement bridge transport and scheduler only against verified game symbols. The current tests use synthetic audio and supplied timestamps; they do not demonstrate real ASR or game compatibility.
+M0 pose access and the initial guarded scheduler passed live host tests; recorded audiovisual timing and optional Steam markers still need validation. Improve ASR alignment against real recordings (confidence, acronyms, word boundary errors, user review). Implement bridge transport and scheduler only against verified game symbols. The current tests use synthetic audio and supplied timestamps; they do not demonstrate real ASR or game compatibility.
