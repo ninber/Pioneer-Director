@@ -1,5 +1,7 @@
 from pathlib import Path
 import tempfile
+import json
+import wave
 import unittest
 from unittest.mock import patch
 
@@ -24,6 +26,11 @@ class TtsPreparationTests(unittest.TestCase):
             self.assertEqual(plan["cues"][0]["speech_start_sample"], 3600)
             self.assertEqual(plan["cues"][1]["speech_start_sample"], 27600)
             self.assertEqual(load_prepared(output).opening_pose.pose, 0)
+            manifest = json.loads((output / "phrases/manifest.json").read_text())
+            self.assertEqual([row["line"] for row in manifest], [2, 4])
+            for row in manifest:
+                with wave.open(str(output / row["file"]), "rb") as audio:
+                    self.assertEqual(audio.getnframes(), RATE // 2)
 
     def test_invalid_pcm_fails_without_prepared_take(self):
         scene = parse("*Pioneer Pose 1* Hi")

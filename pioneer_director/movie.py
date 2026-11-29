@@ -117,7 +117,7 @@ class Project:
     @classmethod
     def load(cls, path):
         data = json.loads(path.read_text(encoding="utf-8"))
-        if data.get("schema") != 1:
+        if not isinstance(data, dict) or data.get("schema") != 1:
             raise DirectorError("Unsupported movie project")
         try:
             project = cls(path, Path(data["video"]), data["duration_ms"],
@@ -246,6 +246,25 @@ def generate(project, threads=4, selected=None, force=False, renderer=None):
             temporary.unlink(missing_ok=True)
 
 
+def parse_script(text, duration_ms, voice="bm_george", speed=1.0):
+    lines = []
+    for number, raw in enumerate(text.splitlines(), 1):
+        if not raw.strip():
+            continue
+        timestamp, separator, speech = raw.partition("|")
+        if not separator or not speech.strip():
+            raise DirectorError(f"Script line {number}: expected timestamp | narration")
+        try:
+            line = Line(uuid4().hex, parse_time(timestamp), speech.strip(), voice, speed)
+            line.validate(duration_ms)
+        except DirectorError as exc:
+            raise DirectorError(f"Script line {number}: {exc}") from exc
+        lines.append(line)
+    if not lines:
+        raise DirectorError("Timestamp script is empty")
+    return lines
+
+
 def write_silence(audio, frames):
     while frames:
         chunk = min(frames, RATE * 10)
@@ -291,8 +310,8 @@ def export(project, directory, *, movie=False, original_volume=.25):
                 # Leave headroom for the original recording. Keep original stereo
                 # (downmix multichannel) and center the mono narration.
                 filters = (f"[0:{project.audio_stream}]aresample=48000:async=1:first_pts=0,"
-                           f"aformat=channel_layouts=stereo,volume={original_volume}[original];"
-                           "[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.75[voice];"
+                           f"aformat=channel_layouts=stereo,volume={original_volume/(1+original_volume)}[original];"
+                           f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={1/(1+original_volume)}[voice];"
                            "[voice][original]amix=inputs=2:duration=first:normalize=0[mix]")
                 command += ["-filter_complex", filters, "-map", "[mix]"]
             else:
@@ -300,12 +319,20 @@ def export(project, directory, *, movie=False, original_volume=.25):
             command += ["-map", f"0:{project.video_stream}", "-c:v", "copy",
                         "-c:a", "aac", "-b:a", "192k", str(staging / "narrated.mkv")]
             print("Muxing narrated movie; source video is not re-encoded.", flush=True)
+            process = subprocess.Popen(command)
             try:
-                result = subprocess.run(command)
-            except KeyboardInterrupt:
+                code = process.wait()
+            except BaseException:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
                 raise
-            if result.returncode:
-                raise DirectorError(f"FFmpeg export failed (exit {result.returncode})")
+            if code:
+                raise DirectorError(f"FFmpeg export failed (exit {code})")
         if directory.exists():
             raise DirectorError("Export destination already exists")
         staging.rename(directory)

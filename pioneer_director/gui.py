@@ -1,4 +1,4 @@
-"""Three-stage host desktop application; game access stays in the existing CLI."""
+"""Host desktop studio; movie narration is independent of game control."""
 import json
 import os
 from pathlib import Path
@@ -15,6 +15,7 @@ from uuid import uuid4
 from .scenario import parse, DirectorError
 from .playback import load_prepared
 from .diagnostics import worker_error_summary
+from .movie_ui import MovieTab
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MAILBOX = Path.home() / ".local/share/Steam/steamapps/compatdata/526870/pfx/drive_c/users/steamuser/AppData/Local/PioneerDirectorM0"
@@ -68,11 +69,14 @@ class DirectorUI:
         self.stage1 = ttk.Frame(self.tabs, padding=12)
         self.stage2 = ttk.Frame(self.tabs, padding=12)
         self.stage3 = ttk.Frame(self.tabs, padding=12)
-        for frame, title in ((self.stage1, "1  Scenario"), (self.stage2, "2  Narration"), (self.stage3, "3  Recording")):
+        self.stage4 = ttk.Frame(self.tabs, padding=12)
+        for frame, title in ((self.stage1, "1  Scenario"), (self.stage2, "2  Narration"),
+                             (self.stage3, "3  Recording"), (self.stage4, "4  Movie narration")):
             self.tabs.add(frame, text=title)
         self.build_scenario()
         self.build_narration()
         self.build_recording()
+        self.movie = MovieTab(self, self.stage4)
         footer = ttk.Frame(root, padding=(12, 4))
         footer.pack(side="bottom", fill="x")
         ttk.Label(footer, textvariable=self.status, wraplength=750).pack(side="left", fill="x", expand=True)
@@ -437,6 +441,12 @@ class DirectorUI:
             self.stop()
             self.status.set("Waiting for the active task to stop; close again after it exits.")
             return
+        try:
+            self.movie.apply()
+        except (OSError, ValueError, RuntimeError) as exc:
+            if not messagebox.askyesno("Unsaved movie line", f"{exc}\nDiscard unsaved changes and close?", parent=self.root):
+                return
+        self.movie.player.close()
         self.root.destroy()
 
 
