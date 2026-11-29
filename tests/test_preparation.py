@@ -15,7 +15,7 @@ from pioneer_director.scenario import DirectorError, load, parse
 class ScenarioTests(unittest.TestCase):
     def test_original_example(self):
         scene = load(Path(__file__).resolve().parents[1] / "examples/FILN_Intro.txt")
-        self.assertEqual([p.pose for p in scene.phrases], [1, 24, 26, 3, 5, 6, 19])
+        self.assertEqual([p.pose for p in scene.phrases], [0, 1, 24, 26, 3, 5, 6, 19])
 
     def test_bad_syntax(self):
         for source in ["", "*Pioneer Pose 31* Hi", "*Pioneer Pose 1*", "*Camera* Hi",
