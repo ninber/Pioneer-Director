@@ -6,6 +6,8 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
+import traceback
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from uuid import uuid4
@@ -40,6 +42,9 @@ class DirectorUI:
         self.log_reader = None
         self.log_writer = None
         self.on_success = None
+        self.started_at = None
+        self.worker_log = None
+        self.last_output = ""
         self.work = Path.cwd() / "output" / "studio"
         self.work.mkdir(parents=True, exist_ok=True)
         self.status = tk.StringVar(value="Write or open a scenario.")
@@ -74,6 +79,7 @@ class DirectorUI:
         ttk.Button(footer, text="Stop active task", command=self.stop).pack(side="right")
         self.log = tk.Text(root, height=7, wrap="word", state="disabled")
         self.log.pack(fill="x", padx=12, pady=(0, 12))
+        root.report_callback_exception = self.callback_error
         for var in (self.voice, self.speed, self.threads, self.gap, self.tts_python, self.lead):
             var.trace_add("write", self.invalidate)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -94,6 +100,12 @@ class DirectorUI:
         except (OSError, ValueError, RuntimeError) as exc:
             self.status.set(str(exc))
             messagebox.showerror("Pioneer Director", str(exc), parent=self.root)
+
+    def callback_error(self, exc_type, exc, tb):
+        detail = "".join(traceback.format_exception(exc_type, exc, tb))
+        self.append_log(detail)
+        self.status.set(f"Application error: {exc}")
+        messagebox.showerror("Pioneer Director", f"{exc_type.__name__}: {exc}", parent=self.root)
 
     def build_scenario(self):
         f = self.stage1
@@ -148,9 +160,11 @@ class DirectorUI:
         row = ttk.Frame(f)
         row.pack(fill="x", pady=10)
         self.button(row, "Generate narration", self.generate)
+        self.button(row, "Check TTS", self.check_tts)
         self.button(row, "Import WAV + anchors…", self.import_audio)
         self.button(row, "Listen", self.preview)
         self.button(row, "Approve →", self.approve)
+        ttk.Label(f, textvariable=self.status, wraplength=850).pack(anchor="w", pady=4)
         ttk.Label(f, text="Adjust voice, speed or scenario and generate again until satisfied. Each generation is a separate take; prior WAVs are retained.", wraplength=850).pack(anchor="w", pady=8)
 
     def build_recording(self):
@@ -267,13 +281,28 @@ class DirectorUI:
             self.narration_status.set("Scenario or settings changed during preparation. Prepare narration again.")
             self.status.set("Previous narration retained; current scenario needs preparation.")
 
+    def tts_executable(self):
+        raw = self.tts_python.get().strip()
+        if not raw:
+            raise DirectorError("Select the TTS Python interpreter first.")
+        # Preserve the virtualenv symlink; resolving it would bypass the venv.
+        exe = shutil.which(os.path.expanduser(raw))
+        if not exe:
+            raise DirectorError(f"TTS Python not executable: {raw}")
+        return exe
+
+    def check_tts(self):
+        self.idle()
+        self.launch([self.tts_executable(), "-m", "pioneer_director.tts", "--check"],
+                    "TTS check")
+
     def generate(self):
         self.idle()
+        exe = self.tts_executable()
         self.invalidate()
         directory, scene = self.snapshot()
         output = directory / "prepared"
         signature = self.signature()
-        exe = self.tts_python.get()
         self.launch([exe, "-m", "pioneer_director.tts", str(scene), "--output", str(output),
                      "--voice", self.voice.get(), "--speed", self.speed.get(), "--threads", self.threads.get(),
                      "--gap", self.gap.get(), "--lead-ms", self.lead.get()],
@@ -342,6 +371,9 @@ class DirectorUI:
         env = dict(os.environ)
         env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
         env["PYTHONUNBUFFERED"] = "1"
+        self.worker_log = log_path
+        self.last_output = ""
+        self.started_at = time.monotonic()
         self.log_writer = log_path.open("wb")
         try:
             self.process = subprocess.Popen(command, stdout=self.log_writer, stderr=subprocess.STDOUT,
@@ -353,22 +385,26 @@ class DirectorUI:
         self.process_kind = kind
         self.on_success = on_success
         self.status.set(f"{kind} running…")
-        self.append_log(f"\n[{kind}] {log_path}\n")
+        self.append_log(f"\n[{kind}] {log_path}\nInterpreter/command: {command[0]}\n")
         self.root.after(100, self.poll)
+
+    def read_worker_output(self):
+        chunk = self.log_reader.read()
+        if chunk:
+            self.last_output = (self.last_output + chunk)[-12000:]
+            self.append_log(chunk)
 
     def poll(self):
         if self.process is None:
             return
-        chunk = self.log_reader.read()
-        if chunk:
-            self.append_log(chunk)
+        self.read_worker_output()
         code = self.process.poll()
         if code is None:
+            elapsed = int(time.monotonic() - self.started_at)
+            self.status.set(f"{self.process_kind} running ({elapsed}s). See output log below.")
             self.root.after(100, self.poll)
             return
-        chunk = self.log_reader.read()
-        if chunk:
-            self.append_log(chunk)
+        self.read_worker_output()
         self.log_reader.close()
         self.log_writer.close()
         kind, callback = self.process_kind, self.on_success
@@ -377,6 +413,12 @@ class DirectorUI:
         self.status.set(f"{kind} finished (exit {code}).")
         if code == 0 and callback:
             self.action(callback)
+        elif code != 0:
+            detail = self.last_output.strip()[-2500:] or "Worker produced no output."
+            self.status.set(f"{kind} failed (exit {code}). See log below.")
+            messagebox.showerror("Pioneer Director",
+                                 f"{kind} failed (exit {code}).\n\n{detail}\n\nLog: {self.worker_log}",
+                                 parent=self.root)
 
     def stop(self):
         if self.process is not None and self.process.poll() is None:

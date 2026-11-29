@@ -24,3 +24,7 @@ Limitations: no per-line voice regeneration/cache yet, no waveform editor, no au
 CLI worker can also be invoked directly:
 
     .venv-tts/bin/python -m pioneer_director.tts examples/FILN_Intro.txt --voice bm_george --threads 4 --output output/filn-intro
+
+### Narration diagnostics
+
+Use **Check TTS** to test the selected interpreter's dependency imports without loading the model. Generate narration reports the interpreter, dependency imports, model initialization and each phrase in the visible log, with an elapsed-time status. Failed workers display their actual error and log path. From a terminal, run the exact selected interpreter with `-m pioneer_director.tts --check`. Passing the dependency check does not prove that model weights are cached or that real synthesis succeeds. No system package changes or automatic installs are performed.

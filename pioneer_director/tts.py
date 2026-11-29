@@ -3,6 +3,8 @@ import argparse
 from decimal import Decimal, ROUND_CEILING
 import json
 import math
+import sys
+import traceback
 from pathlib import Path
 import tempfile
 import wave
@@ -33,6 +35,7 @@ def assemble(scene, render, output, *, gap=.35, lead_ms=250, metadata=None):
                 silence = frames_for(pause)
                 audio.writeframesraw(b"\0\0" * silence)
                 position += silence
+                print(f"Synthesizing phrase {i+1}/{len(scene.phrases)} (line {phrase.line})…", flush=True)
                 data = render(phrase.text)
                 if not isinstance(data, bytes) or not data or len(data) % 2:
                     raise DirectorError(f"line {phrase.line}: invalid synthesized PCM")
@@ -48,6 +51,23 @@ def assemble(scene, render, output, *, gap=.35, lead_ms=250, metadata=None):
         return plan
 
 
+def load_dependencies():
+    print(f"TTS Python: {sys.executable} ({sys.version.split()[0]})", flush=True)
+    try:
+        print("Importing PyTorch…", flush=True)
+        import torch
+        print(f"PyTorch {torch.__version__}; importing NumPy and Kokoro…", flush=True)
+        import numpy as np
+        from kokoro import KPipeline
+    except Exception as exc:
+        raise DirectorError(
+            f"TTS dependencies failed in {sys.executable}: {type(exc).__name__}: {exc}. "
+            "Select a compatible Python environment with Kokoro, NumPy and CPU PyTorch installed."
+        ) from exc
+    print("TTS imports OK.", flush=True)
+    return torch, np, KPipeline
+
+
 def synthesize(scene_path, output, *, voice="bm_george", speed=1., threads=4, gap=.35, lead_ms=250):
     if voice not in ("bm_george", "bm_lewis", "bf_emma", "bf_isabella", "af_heart", "am_michael"):
         raise DirectorError("unsupported voice")
@@ -58,15 +78,12 @@ def synthesize(scene_path, output, *, voice="bm_george", speed=1., threads=4, ga
     scene = load(scene_path)
     if output.exists():
         raise DirectorError("output already exists")
-    try:
-        import torch
-        import numpy as np
-        from kokoro import KPipeline
-    except ImportError as exc:
-        raise DirectorError("Kokoro dependencies missing; use the separate TTS environment") from exc
+    torch, np, KPipeline = load_dependencies()
     torch.set_num_threads(threads)
     torch.set_num_interop_threads(1)
+    print(f"Loading Kokoro model and language resources for {voice} on CPU ({threads} threads). First run may download model weights.", flush=True)
     pipeline = KPipeline(lang_code=voice[0], device="cpu")
+    print("Kokoro pipeline initialized; generating narration (voice weights may download on first phrase).", flush=True)
     def render(text):
         pieces = []
         with torch.inference_mode():
@@ -85,19 +102,29 @@ def synthesize(scene_path, output, *, voice="bm_george", speed=1., threads=4, ga
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scene", type=Path)
-    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("scene", type=Path, nargs="?")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--check", action="store_true", help="test dependency imports without loading model weights")
     parser.add_argument("--voice", default="bm_george")
     parser.add_argument("--speed", type=float, default=1.)
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--gap", type=float, default=.35)
     parser.add_argument("--lead-ms", type=int, default=250)
     args = parser.parse_args(argv)
+    if not args.check and (args.scene is None or args.output is None):
+        parser.error("scene and --output are required for synthesis")
     try:
+        if args.check:
+            load_dependencies()
+            print("Dependency check passed; model inference not tested.", flush=True)
+            return 0
         synthesize(args.scene, args.output, voice=args.voice, speed=args.speed,
                    threads=args.threads, gap=args.gap, lead_ms=args.lead_ms)
-    except (OSError, ValueError, RuntimeError) as exc:
-        parser.exit(2, f"error: {exc}\n")
+    except KeyboardInterrupt:
+        parser.exit(130, "TTS interrupted.\n")
+    except Exception as exc:
+        traceback.print_exc()
+        parser.exit(2, f"error: {type(exc).__name__}: {exc}\n")
     print(f"Prepared narration: {args.output}", flush=True)
     return 0
 

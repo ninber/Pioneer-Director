@@ -1,6 +1,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from pioneer_director.scenario import parse
 from pioneer_director.tts import assemble, RATE
@@ -31,3 +32,11 @@ class TtsPreparationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "invalid synthesized PCM"):
                 assemble(scene, lambda _: b"\0", output)
             self.assertFalse(output.exists())
+
+    def test_dependency_check_without_model(self):
+        from pioneer_director.tts import main
+        with patch("pioneer_director.tts.load_dependencies") as dependencies, \
+                patch("pioneer_director.tts.synthesize") as synthesize:
+            self.assertEqual(main(["--check"]), 0)
+            dependencies.assert_called_once()
+            synthesize.assert_not_called()
