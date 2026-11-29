@@ -33,7 +33,7 @@ class FileBridgeSafetyTests(unittest.TestCase):
         with TemporaryDirectory() as temp:
             directory = Path(temp)
             bridge = FileBridge(directory)
-            for pose in (0, 27, True, 1.5):
+            for pose in (-1, 31, True, 1.5):
                 with self.subTest(pose=pose), self.assertRaises(DirectorError):
                     bridge.set_pose(pose)
             self.assertEqual(list(directory.iterdir()), [])

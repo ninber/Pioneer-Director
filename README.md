@@ -4,7 +4,7 @@
 
 Pioneer Director is a proposed external, script-driven filmmaking tool for Satisfactory. It turns a human-readable scene script into a coordinated performance by the Pioneer, with English narration, timed poses and gestures, and recording markers.
 
-**Status:** initial offline Python skeleton. Game control, live playback and ASR accuracy are unverified.
+**Status:** offline preparation and verified Photo Mode control; experimental synchronized playback awaits runtime testing. ASR remains unverified.
 
 ## Why
 
@@ -52,7 +52,7 @@ python -m unittest discover -s tests -v
 
 ## Priority
 
-An authored scenario always takes precedence over inferred gestures. Existing narration is the primary audio input. Automatic pose selection without a scenario, live microphone processing and optional TTS are later extensions. The game bridge and live scheduler are not yet implemented.
+An authored scenario always takes precedence over inferred gestures. Existing narration is the primary audio input. Automatic pose selection without a scenario, live microphone processing and optional TTS are later extensions. The game bridge is verified for direct pose calls; the new guarded live scheduler awaits a recording test.
 
 ## Planned functionality
 
@@ -72,6 +72,7 @@ An authored scenario always takes precedence over inferred gestures. Existing na
 - [Research and implementation roadmap](docs/roadmap.md)
 - [Existing narration alignment and automatic pose selection](docs/audio-driven-poses.md)
 - [Development and local CLI](docs/development.md)
+- [Experimental live playback](docs/playback.md)
 - [Pose catalog reference](docs/pose-catalog.md)
 - [Example scene](examples/FILN_Intro.txt)
 

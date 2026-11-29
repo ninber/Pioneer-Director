@@ -19,6 +19,7 @@ class PhotoModeState:
     component_address: str
     component_name: str
     setter_clock_ms: float | None = None
+    camera_address: str | None = None
 
 
 class FileBridge:
@@ -62,7 +63,7 @@ class FileBridge:
                         raise DirectorError(
                             f"{command} timed out ({token}); execution outcome unknown"
                         ) from None
-                    time.sleep(min(0.05, remaining))
+                    time.sleep(min(0.01, remaining))
             parts = contents.split("\n", 3)
             if len(parts) != 4 or parts[:2] != ["PDM1", token]:
                 raise DirectorError("invalid mailbox acknowledgment")
@@ -101,13 +102,47 @@ class FileBridge:
         return PhotoModeState(float(pose), address, self._component_name(name))
 
     def set_pose(self, pose: int) -> PhotoModeState:
-        if type(pose) is not int or not 1 <= pose <= 26:
-            raise DirectorError("only traced pose IDs 1–26 are supported")
+        if type(pose) is not int or not 0 <= pose <= 30:
+            raise DirectorError("pose outside traced UI range 0–30")
         state, clock_ms = self._request("set_pose", str(pose)).rsplit("\t", 1)
         value, address, name = state.split("\t", 2)
         if float(value) != pose:
             raise DirectorError("unexpected pose readback")
         return PhotoModeState(float(value), address, self._component_name(name), float(clock_ms))
+
+    @staticmethod
+    def _playback_state(body: str, *, has_clock: bool = False) -> PhotoModeState:
+        clock = None
+        if has_clock:
+            body, raw_clock = body.rsplit("\t", 1)
+            clock = float(raw_clock)
+        pose, address, name, camera = body.split("\t")
+        if not address.isascii() or not address.isdecimal() or not camera.isascii() or not camera.isdecimal():
+            raise DirectorError("invalid playback identity")
+        value = float(pose)
+        if not math.isfinite(value) or value != int(value) or not 0 <= value <= 30:
+            raise DirectorError("invalid playback pose")
+        if clock is not None and (not math.isfinite(clock) or clock < 0):
+            raise DirectorError("invalid setter clock")
+        return PhotoModeState(value, address, name, clock, camera)
+
+    def play_state(self) -> PhotoModeState:
+        return self._playback_state(self._request("play_state"))
+
+    def play_pose(self, pose: int, expected: PhotoModeState) -> PhotoModeState:
+        if type(pose) is not int or not 0 <= pose <= 30:
+            raise DirectorError("pose outside traced UI range 0–30")
+        for identity in (expected.component_address, expected.camera_address):
+            if not identity or not identity.isascii() or not identity.isdecimal():
+                raise DirectorError("guarded playback requires verified component and camera identity")
+        state = self._playback_state(
+            self._request("play_pose", f"{pose} {expected.component_address} {expected.camera_address}"),
+            has_clock=True,
+        )
+        if (state.pose != pose or state.component_address != expected.component_address
+                or state.camera_address != expected.camera_address):
+            raise DirectorError("guarded pose acknowledgment did not match")
+        return state
 
 
 def main() -> int:

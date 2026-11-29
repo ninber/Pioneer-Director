@@ -67,6 +67,12 @@ local function state(target, pose)
         clean(target:GetFullName())}, "\t")
 end
 
+local function playbackState(target)
+    local camera = target:GetPhotoModeCameraCharacter()
+    assert(camera and camera:IsValid(), "no valid Photo Mode camera")
+    return state(target, target:GetOptionValueFromID(poseKey)) .. "\t" .. tostring(camera:GetAddress())
+end
+
 local function execute(command, argument)
     if command == "trace_start" and argument == "" then
         assert(not preId, "trace already armed")
@@ -80,9 +86,31 @@ local function execute(command, argument)
     elseif command == "get_state" and argument == "" then
         local target = targetComponent()
         return state(target, target:GetOptionValueFromID(poseKey))
+    elseif command == "play_state" and argument == "" then
+        assert(not preId, "stop tracing before playback")
+        return playbackState(targetComponent())
+    elseif command == "play_pose" then
+        local poseString, expectedComponent, expectedCamera = argument:match("^(%d%d?) (%d+) (%d+)$")
+        assert(poseString, "invalid guarded pose request")
+        local pose = tonumber(poseString)
+        assert(pose >= 0 and pose <= 30, "pose outside 0–30")
+        assert(not preId, "stop tracing before playback")
+        -- No rebind or global search during a take.
+        local target = component
+        assert(active(target) and tostring(target:GetAddress()) == expectedComponent,
+            "Photo Mode component changed; abort take")
+        local camera = target:GetPhotoModeCameraCharacter()
+        assert(camera and camera:IsValid() and tostring(camera:GetAddress()) == expectedCamera,
+            "Photo Mode camera changed; abort take")
+        local started = os.clock()
+        local accepted = target:SetPMOption(poseKey, pose, false)
+        local elapsed = (os.clock() - started) * 1000
+        assert(accepted == true and target:GetOptionValueFromID(poseKey) == pose,
+            "setter return or readback mismatch")
+        return playbackState(target) .. "\t" .. string.format("%.3f", elapsed)
     elseif command == "set_pose" and argument:match("^%d%d?$") then
         local pose = tonumber(argument)
-        assert(pose >= 1 and pose <= 26, "only traced pose IDs 1–26 are supported")
+        assert(pose >= 0 and pose <= 30, "pose outside 0–30")
         assert(not preId, "stop tracing before setting a pose")
         local target = targetComponent()
         local started = os.clock()
@@ -121,7 +149,7 @@ local function reply(id, deadline, ok, body)
     end
 end
 
-LoopAsync(250, function()
+LoopAsync(40, function()
     if busy then
         return false
     end
@@ -169,4 +197,4 @@ LoopAsync(250, function()
     return false
 end)
 
-log("PDM1 file command interface ready: " .. mailbox)
+log("PDM1 guarded playback interface ready: " .. mailbox)

@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 from .alignment import align, transcribe
-from .bridge import require_game_adapter
+from .playback import play as play_take
 from .preparation import prepare, read_anchors, wav_info
 from .scenario import DirectorError, load
 
@@ -25,13 +25,21 @@ def main(argv=None) -> int:
     prep.add_argument("--model", default="small.en")
     prep.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     prep.add_argument("--lead-ms", type=int, default=250)
-    play = sub.add_parser("play", help="blocked until real game adapter is verified")
+    play = sub.add_parser("play", help="experimental guarded playback of a prepared take")
     play.add_argument("--prepared", required=True, type=Path)
+    play.add_argument("--mailbox", type=Path, help="PioneerDirectorM0 directory in Proton LOCALAPPDATA")
+    play.add_argument("--command-lead-ms", type=int, default=40)
+    play.add_argument("--audio-offset-ms", type=int, default=0)
+    play.add_argument("--max-late-ms", type=int, default=200)
     args = parser.parse_args(argv)
     try:
         if args.command == "play":
-            require_game_adapter()
-            raise DirectorError("live scheduler is not implemented")
+            if args.mailbox is None:
+                raise DirectorError("play requires --mailbox; No commands were sent.")
+            log = play_take(args.prepared, args.mailbox, command_lead_ms=args.command_lead_ms,
+                            audio_offset_ms=args.audio_offset_ms, max_late_ms=args.max_late_ms)
+            print(f"Take completed; execution log: {log}")
+            return 0
         scene = load(args.scene)
         if args.command == "validate":
             print(json.dumps({"syntax_valid": True, "poses": [p.pose for p in scene.phrases],
