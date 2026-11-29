@@ -1,9 +1,9 @@
 -- Disposable single-player diagnostic. Loaded manually through UE4SS.
 local path = "/Script/FactoryGame.FGPhotoModeComponent:SetPMOption"
+local poseKey = "PMO_Pose"
 local poseIds = {1, 19, 26}
 local delayMs = 3000
 local preId, postId
-local observations = {}
 local activeRun
 
 local function log(message)
@@ -46,17 +46,6 @@ local function trace(context, keyParam, valueParam, resetParam)
         local targetName = target:GetFullName()
         log(string.format("target=%q key=%q value=%.9g isResetCall=%s",
             targetName, key, value, tostring(reset)))
-        if reset == false and target:GetIsPhotoModeOn() and target:GetIsDecoupledCameraOn() then
-            local camera = target:GetPhotoModeCameraCharacter()
-            if camera:IsValid() then
-                observations[key] = observations[key] or {}
-                observations[key][value] = {
-                    targetName = targetName,
-                    address = target:GetAddress(),
-                    camera = camera:GetAddress(),
-                }
-            end
-        end
         log(string.format("trace callback CPU clock %.3f ms", (os.clock() - started) * 1000))
     end)
     if not ok then
@@ -79,12 +68,12 @@ local function invoke(run, index)
             end
             local target = run.target
             assert(cameraFor(target):GetAddress() == run.camera, "Photo Mode camera changed")
-            local value = run.values[index]
+            local value = poseIds[index]
             local started = os.clock()
             -- UE4SS marshals the Lua string into the reflected FString argument.
-            local accepted = target:SetPMOption(run.key, value, false)
+            local accepted = target:SetPMOption(poseKey, value, false)
             local cpuMs = (os.clock() - started) * 1000
-            local readback = target:GetOptionValueFromID(run.key)
+            local readback = target:GetOptionValueFromID(poseKey)
             log(string.format("pose=%d value=%.9g return=%s readback=%s call CPU clock=%.3f ms",
                 poseIds[index], value, tostring(accepted), tostring(readback), cpuMs))
             assert(accepted == true and readback == value, "setter/readback did not match")
@@ -98,42 +87,24 @@ local function invoke(run, index)
     end)
 end
 
-local function runTest(args)
+local function runTest()
     assert(not preId and not activeRun, "stop tracing and wait for any running test")
-    assert(#args == 5, "usage: pdm0 run <key> <value for 1> <value for 19> <value for 26>")
-    local key = args[2]
-    local mapped = assert(observations[key], "key needs manual trace evidence")
-    local values, used = {}, {}
-    local reference
-    for index = 1, #poseIds do
-        local number = assert(tonumber(args[index + 2]), "expected a numeric traced value")
-        local value = string.unpack("f", string.pack("f", number))
-        local seen = assert(mapped[value], "value needs a non-reset manual trace")
-        assert(not used[value], "three distinct values required")
-        used[value], values[index] = true, value
-        reference = reference or seen
-        assert(seen.address == reference.address and seen.camera == reference.camera,
-            "trace all three values on the same component and camera")
-    end
-
-    local target
-    for _, candidate in ipairs(FindAllOf("FGPhotoModeComponent") or {}) do
-        if candidate:IsValid() and candidate:GetAddress() == reference.address
-            and candidate:GetFullName() == reference.targetName then
-            target = candidate
-            break
+    local target, camera
+    for _, candidate in ipairs(FindAllOf("BP_PhotoModeComponent_C") or {}) do
+        if candidate:IsValid() and candidate:GetIsPhotoModeOn()
+            and candidate:GetIsDecoupledCameraOn() then
+            assert(not target, "multiple active decoupled Photo Mode components")
+            target, camera = candidate, cameraFor(candidate)
         end
     end
-    assert(target and cameraFor(target):GetAddress() == reference.camera,
-        "manual trace target or camera is no longer available")
-    activeRun = {key = key, values = values, target = target, camera = reference.camera}
-    log("test queued; close the console now. Calls start in 3 seconds and are spaced 3 seconds apart")
+    assert(target, "no active decoupled Photo Mode component")
+    activeRun = {target = target, camera = camera:GetAddress()}
+    log("three-pose test queued for " .. target:GetFullName())
     invoke(activeRun, 1)
 end
 
 local function startTrace()
     assert(not preId and not activeRun, "trace or direct test already active")
-    observations = {}
     preId, postId = RegisterHook(path, trace)
     log("SetPMOption trace armed")
 end
@@ -148,20 +119,15 @@ RegisterKeyBind(Key.F8, {ModifierKey.CONTROL, ModifierKey.SHIFT}, function()
     end)
 end)
 
-RegisterConsoleCommandGlobalHandler("pdm0", function(_, args)
+RegisterKeyBind(Key.F9, {ModifierKey.CONTROL, ModifierKey.SHIFT}, function()
     gameThread(function()
-        if args[1] == "trace" then
-            startTrace()
-        elseif args[1] == "stop" then
+        if activeRun then
             activeRun = nil
-            unhook()
-        elseif args[1] == "run" then
-            runTest(args)
+            log("three-pose test cancelled")
         else
-            log("commands: pdm0 trace | pdm0 stop | pdm0 run <key> <value1> <value19> <value26>")
+            runTest()
         end
     end)
-    return true
 end)
 
-log("loaded; Ctrl+Shift+F8 toggles trace, or use pdm0 trace")
+log("loaded; Ctrl+Shift+F8 toggles trace, Ctrl+Shift+F9 runs or cancels the three-pose test")
