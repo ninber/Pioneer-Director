@@ -1,0 +1,30 @@
+test_minimum_pause_rounds_up (test_cli.PrepareCLITests.test_minimum_pause_rounds_up) ... ok
+test_missing_and_malformed_anchors (test_cli.PrepareCLITests.test_missing_and_malformed_anchors) ... ok
+test_prepare_and_duplicate (test_cli.PrepareCLITests.test_prepare_and_duplicate) ... ok
+test_subsample_anchor_errors (test_cli.PrepareCLITests.test_subsample_anchor_errors) ... ok
+test_truncated_audio (test_cli.PrepareCLITests.test_truncated_audio) ... ok
+test_unsupported_syntax (test_cli.PrepareCLITests.test_unsupported_syntax) ... ok
+test_existing_request_is_never_overwritten (test_file_bridge.FileBridgeSafetyTests.test_existing_request_is_never_overwritten) ... ok
+test_timeout_leaves_request_for_lua_to_expire (test_file_bridge.FileBridgeSafetyTests.test_timeout_leaves_request_for_lua_to_expire) ... ok
+test_unverified_pose_never_publishes (test_file_bridge.FileBridgeSafetyTests.test_unverified_pose_never_publishes) ... ok
+test_authored_order_absolute_clock (test_playback.PlaybackTests.test_authored_order_absolute_clock) ... ok
+test_guarded_wire_and_full_range (test_playback.PlaybackTests.test_guarded_wire_and_full_range) ... ok
+test_initial_failure_prevents_audio (test_playback.PlaybackTests.test_initial_failure_prevents_audio) ... ok
+test_late_ack_aborts_no_more_poses (test_playback.PlaybackTests.test_late_ack_aborts_no_more_poses) ... ok
+test_prepared_hash_and_order (test_playback.PlaybackTests.test_prepared_hash_and_order) ... ok
+test_extra_words_refused (test_preparation.AlignmentTests.test_extra_words_refused) ... ok
+test_invalid_word_time (test_preparation.AlignmentTests.test_invalid_word_time) ... ok
+test_mismatch_refused (test_preparation.AlignmentTests.test_mismatch_refused) ... ok
+test_repeated_phrase_is_ordered (test_preparation.AlignmentTests.test_repeated_phrase_is_ordered) ... ok
+test_invalid_anchors (test_preparation.PreparationTests.test_invalid_anchors) ... ok
+test_play_fails_closed (test_preparation.PreparationTests.test_play_fails_closed) ... ok
+test_prepare_exports_original_audio (test_preparation.PreparationTests.test_prepare_exports_original_audio) ... ok
+test_timeline_preserves_audio_and_authored_poses (test_preparation.PreparationTests.test_timeline_preserves_audio_and_authored_poses) ... ok
+test_bad_syntax (test_preparation.ScenarioTests.test_bad_syntax) ... ok
+test_original_example (test_preparation.ScenarioTests.test_original_example) ... ok
+test_unicode_and_pauses (test_preparation.ScenarioTests.test_unicode_and_pauses) ... ok
+
+----------------------------------------------------------------------
+Ran 25 tests in 2.597s
+
+OK
