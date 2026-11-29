@@ -85,3 +85,5 @@ The tool is unofficial and not affiliated with Coffee Stain Studios or Valve. No
 ## Desktop studio
 
 Run `python -m pioneer_director.gui` for the initial three-stage desktop workflow (scenario, narration approval, recording). Kokoro CPU speech synthesis defaults to `bm_george` and runs in a separate worker; the recording process uses prepared WAV only. See [setup and limitations](docs/studio.md). Host UI and real TTS still require verification.
+
+Install the optional CPU narration dependencies in a separate Python 3.12 environment using `uv pip install --python .venv-tts/bin/python -r requirements.txt` after creating the environment. See the studio guide for the complete setup. Do not install them into system Python.

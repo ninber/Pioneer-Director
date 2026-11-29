@@ -6,12 +6,14 @@ From the checkout run:
 
     python -m pioneer_director.gui
 
-For TTS use a separate Python 3.11 or 3.12 environment if available (the host's 3.15 may not have compatible neural inference wheels). Create .venv-tts using a compatible interpreter, then install the optional TTS dependencies there:
+For TTS use a separate Python 3.11 or 3.12 environment if available (the host's 3.15 may not have compatible neural inference wheels). Create .venv-tts in user space with uv and install the repository's requirements.txt:
 
-    python3.12 -m venv .venv-tts
-    .venv-tts/bin/python -m pip install -e '.[tts]'
+    uv python install 3.12
+    uv venv --python 3.12 .venv-tts
+    uv pip install --python .venv-tts/bin/python -r requirements.txt
+    .venv-tts/bin/python -m pioneer_director.tts --check
 
-Verify CPU PyTorch installation on this host; an appropriate CPU wheel can avoid unnecessary CUDA dependencies. Kokoro may need its English G2P dependencies and model weights on first run. Do not install system packages, modify the host OS or download large model weights without user approval. Select the exact TTS Python interpreter in the UI. Kokoro uses CPU, defaults to bm_george, speed 1.0 and four threads. See https://github.com/hexgrad/kokoro and https://huggingface.co/hexgrad/Kokoro-82M . Actual installation/inference has not yet been verified.
+requirements.txt is the source of truth for the Linux x86_64 CPU narration environment and selects a CPU-only PyTorch build. Tkinter and PipeWire remain host dependencies; optional ASR remains separate. The file pins direct model dependencies but is not a complete transitive lockfile. Verify installation on this host. Kokoro may need its English G2P dependencies and model weights on first run. Do not install system packages, modify the host OS or download large model weights without user approval. Select the exact TTS Python interpreter in the UI. Kokoro uses CPU, defaults to bm_george, speed 1.0 and four threads. See https://github.com/hexgrad/kokoro and https://huggingface.co/hexgrad/Kokoro-82M . Actual installation/inference has not yet been verified.
 
 Stage 1: open/save a text scenario, insert pose tags and pauses, validate. The example button loads the repository example with an optional silent opening pose 0. Only the opening may be silent. The scenario remains authoritative.
 

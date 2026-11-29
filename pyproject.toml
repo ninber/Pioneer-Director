@@ -11,7 +11,8 @@ dependencies = []
 
 [project.optional-dependencies]
 asr = ["faster-whisper>=1.1,<2"]
-tts = ["kokoro>=0.9.4,<1", "numpy", "torch"]
+
+# CPU narration dependencies are maintained in requirements.txt.
 
 [project.scripts]
 pioneer-director = "pioneer_director.cli:main"

@@ -1,0 +1,7 @@
+# Pioneer Director narration environment: Linux x86_64, Python 3.12.
+# Install in .venv-tts, not in the host Python used by the GUI.
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+torch==2.9.1+cpu
+kokoro==0.9.4
+numpy>=1.26,<3
