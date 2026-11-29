@@ -130,4 +130,81 @@ RegisterKeyBind(Key.F9, {ModifierKey.CONTROL, ModifierKey.SHIFT}, function()
     end)
 end)
 
-log("loaded; Ctrl+Shift+F8 toggles trace, Ctrl+Shift+F9 runs or cancels the three-pose test")
+local function pingHandler(route)
+    return function(_, args, output)
+        if #args ~= 1 or args[1] ~= "ping" then
+            return false
+        end
+        local reply = "pdm0 pong (" .. route .. ")"
+        log(reply)
+        output:Log(reply)
+        return true
+    end
+end
+
+RegisterConsoleCommandHandler("pdm0", pingHandler("viewport"))
+RegisterConsoleCommandGlobalHandler("pdm0", pingHandler("global"))
+-- This game routes the command through ULocalPlayer::Exec without ProcessConsoleExec.
+RegisterULocalPlayerExecPreHook(function(_, _, command, output)
+    if command ~= "pdm0 ping" then
+        return nil, nil
+    end
+    local reply = "pdm0 pong (local player)"
+    log(reply)
+    output:Log(reply)
+    return true, false
+end)
+
+local function startFilePing()
+    local localData = os.getenv("LOCALAPPDATA")
+    if not localData or localData == "" then
+        log("file ping unavailable: LOCALAPPDATA is unset")
+        return
+    end
+    local mailbox = localData .. "/PioneerDirectorM0/"
+    local requestPath = mailbox .. "ping.request"
+    local replyPath = mailbox .. "ping.reply"
+    local tempPath = mailbox .. "ping.reply.tmp"
+    log("file ping mailbox: " .. mailbox)
+
+    LoopAsync(500, function()
+        local request = io.open(requestPath, "rb")
+        if not request then
+            return false
+        end
+        local token = request:read(65)
+        request:close()
+        if not os.remove(requestPath) then
+            return false
+        end
+        if not token or #token > 64 or not token:match("^[a-zA-Z0-9_-]+$") then
+            log("invalid file ping token")
+            return false
+        end
+
+        local reply, openError = io.open(tempPath, "wb")
+        if not reply then
+            log("file ping reply open failed: " .. tostring(openError))
+            return false
+        end
+        local written = reply:write("pong ", token, "\n")
+        local closed = reply:close()
+        if not written or not closed then
+            os.remove(tempPath)
+            log("file ping reply write failed")
+            return false
+        end
+        local published, publishError = os.rename(tempPath, replyPath)
+        if published then
+            log("file ping pong " .. token)
+        else
+            os.remove(tempPath)
+            log("file ping reply publish failed: " .. tostring(publishError))
+        end
+        return false
+    end)
+end
+
+log("loaded; pdm0 ping registered on local-player, viewport and global console routes")
+log("Ctrl+Shift+F8 toggles trace, Ctrl+Shift+F9 runs or cancels the three-pose test")
+startFilePing()
