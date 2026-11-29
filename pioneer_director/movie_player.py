@@ -1,5 +1,6 @@
 """Own a separate mpv video window via private Unix-socket JSON IPC."""
 import json
+import math
 from pathlib import Path
 import socket
 import subprocess
@@ -38,7 +39,7 @@ class MoviePlayer:
     def request(self, *command):
         if not self.alive() or not self.path.is_socket():
             raise DirectorError("Video player is not ready. Open video or wait for it to load.")
-        token = uuid4().hex
+        token = uuid4().int & ((1 << 63) - 1)
         payload = json.dumps({"command": list(command), "request_id": token}).encode() + b"\n"
         deadline = time.monotonic() + .25
         try:
@@ -71,7 +72,7 @@ class MoviePlayer:
 
     def position(self):
         value = self.request("get_property", "time-pos")
-        if type(value) not in (int, float):
+        if type(value) not in (int, float) or not math.isfinite(value):
             raise DirectorError("Video position not available")
         return max(0, round(value * 1000))
 

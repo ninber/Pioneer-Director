@@ -22,6 +22,7 @@ class MovieTab:
         self.selected = None
         self.loading = False
         self.last_export = None
+        self.clip_lengths = {}
         self.source_label = tk.StringVar(value="Open a video or existing narration project.")
         self.clock = tk.StringVar(value="00:00:00.000")
         self.new_time = tk.StringVar(value="0.000")
@@ -74,6 +75,7 @@ class MovieTab:
         ttk.Entry(row, textvariable=self.speed, width=5).pack(side="left", padx=4)
         app.button(row, "Apply line", self.apply)
         app.button(row, "Seek to line", self.seek_selected)
+        app.button(row, "Use playhead", self.move_selected)
         app.button(row, "Delete line", self.delete)
         self.text = tk.Text(edit, height=3, wrap="word", undo=True)
         self.text.pack(fill="x")
@@ -236,10 +238,19 @@ class MovieTab:
         return min(self.require().duration_ms - 1, max(0, round(x/width * self.project.duration_ms)))
 
     def seek_click(self, x):
-        self.seek(self.x_time(x))
+        ms = self.x_time(x)
+        width = max(1, self.timeline.winfo_width())
+        near = min(self.project.lines, key=lambda line: abs(line.start_ms-ms), default=None)
+        if near is not None and abs(near.start_ms-ms) * width / self.project.duration_ms <= 6:
+            self.apply(refresh=False)
+            self.load_editor(near)
+            self.refresh()
+            ms = near.start_ms
+        self.seek(ms)
 
     def mark_click(self, x):
         position = self.x_time(x)
+        self.pause_if_open()
         self.seek(position)
         self.add(position)
 
@@ -249,6 +260,15 @@ class MovieTab:
             self.player.pause()
             self.position_ms = self.player.position()
         self.add(min(self.project.duration_ms-1, self.position_ms))
+
+    def move_selected(self):
+        self.app.idle()
+        self.line()
+        if self.player.alive():
+            self.player.pause()
+            self.position_ms = self.player.position()
+        self.edit_time.set(format_time(min(self.project.duration_ms-1, self.position_ms)))
+        self.apply()
 
     def add_manual(self):
         self.add(parse_time(self.new_time.get()))
@@ -278,7 +298,10 @@ class MovieTab:
             return
         self.loading = True
         try:
-            self.table.delete(*self.table.get_children())
+            children = self.table.get_children()
+            if children:
+                self.table.delete(*children)
+            self.clip_lengths = {}
             previous_end = 0
             for line in self.project.ordered():
                 frames = 0
@@ -294,6 +317,7 @@ class MovieTab:
                     except (OSError, ValueError):
                         pass
                 if frames:
+                    self.clip_lengths[line.id] = (frames, state)
                     previous_end = max(previous_end, line.start_ms * RATE // 1000 + frames)
                 self.table.insert("", "end", iid=line.id, values=(
                     format_time(line.start_ms), f"{frames/RATE:.2f} s" if frames else "—",
@@ -314,8 +338,13 @@ class MovieTab:
         total = self.project.duration_ms
         for line in self.project.ordered():
             x = line.start_ms / total * width
-            ready = self.project.clip(line).exists()
-            color = "#60c9a4" if ready else "#e5aa52"
+            clip = self.clip_lengths.get(line.id)
+            color = "#60c9a4" if clip else "#e5aa52"
+            if clip:
+                frames, state = clip
+                end_x = min(width, x + frames * 1000 / RATE / total * width)
+                canvas.create_rectangle(x, 17, max(x+1, end_x), 26,
+                                        fill="#ef6c6c" if state != "Ready" else color, outline="")
             if line.id == self.selected:
                 color = "#f6f6f6"
             canvas.create_line(x, 8, x, 43, fill=color, width=2)

@@ -3,7 +3,7 @@
 Use the fourth tab for an existing tutorial or other video. No Satisfactory, FILN or UE4SS connection is required. Host tools: mpv (video playback in a separate window via private local IPC), ffprobe (inspect input), FFmpeg (mux video and narration), pw-play (listen to individual WAVs). Check their availability with command -v; no automatic package installation, reboot or game restart. TTS uses the existing .venv-tts and requirements.txt, CPU and the selected voice (bm_george by default).
 
 1. Open video. A project.json is created under output/studio/movie-<id>/ and edits are saved automatically when applied or switching lines. Open project to continue later. The source video remains untouched.
-2. Use Play / pause and Mark current position (pauses video and reads actual mpv time), left-click timeline to seek, right-click timeline to add a marker, or type a timestamp and Add at time. Manual timestamps accept seconds, MM:SS.mmm or HH:MM:SS.mmm. Double-click a line to seek to it.
+2. Use Play / pause and Mark current position (pauses video and reads actual mpv time), left-click timeline to seek (click near a marker to select it), right-click timeline to add a marker, or type a timestamp and Add at time. Manual timestamps accept seconds, MM:SS.mmm or HH:MM:SS.mmm. Double-click a line to seek to it. Use playhead moves the selected line to the current video position. Colored blocks show generated clip lengths; red blocks indicate a conflict.
 3. Select a marker and enter narration in the text box. Edit its start time, voice or speed; Apply line saves it. New lines inherit the Narration tab's voice and speed. Alternatively import a UTF-8 text file with one timestamp | narration per line, e.g.:
 
        00:00:03.500 | Open the logistics station.
