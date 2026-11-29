@@ -119,6 +119,15 @@ def make_renderer(threads=4):
 
 
 def synthesize(scene_path, output, *, voice="bm_george", speed=1., threads=4, gap=.35, lead_ms=250):
+    from .tutorial import is_performance, parse_tutorial, assemble_tutorial
+    text = scene_path.read_text(encoding="utf-8-sig")
+    if not is_performance(text):
+        rows = parse_tutorial(text)
+        if output.exists():
+            raise DirectorError("output already exists")
+        render = make_renderer(threads)
+        return assemble_tutorial(rows, lambda text: render(text, voice, speed), output,
+                                 voice=voice, speed=speed, gap=gap)
     scene = load(scene_path)
     if output.exists():
         raise DirectorError("output already exists")

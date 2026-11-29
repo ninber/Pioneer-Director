@@ -71,7 +71,7 @@ def probe(video: Path):
 @dataclass(frozen=True)
 class Line:
     id: str
-    start_ms: int
+    start_ms: int | None
     text: str
     voice: str = "bm_george"
     speed: float = 1.0
@@ -81,7 +81,7 @@ class Line:
     def validate(self, duration_ms):
         if not isinstance(self.id, str) or not re.fullmatch(r"[a-f0-9]{32}", self.id):
             raise DirectorError("Invalid line ID")
-        if type(self.start_ms) is not int or not 0 <= self.start_ms < duration_ms:
+        if self.start_ms is not None and (type(self.start_ms) is not int or not 0 <= self.start_ms < duration_ms):
             raise DirectorError("Line timestamp outside video")
         if not isinstance(self.text, str) or self.voice not in VOICES:
             raise DirectorError("Invalid line text or voice")
@@ -89,7 +89,7 @@ class Line:
             raise DirectorError("Voice speed must be 0.5–2")
         if type(self.number) is not int or self.number < 0:
             raise DirectorError("Invalid marker number")
-        if type(self.extra_ms) is not int or self.extra_ms < 0:
+        if type(self.extra_ms) is not int or self.extra_ms < 0 or (self.start_ms is None and self.extra_ms):
             raise DirectorError("Invalid segment extension")
 
     def key(self):
@@ -172,7 +172,10 @@ class Project:
             raise DirectorError("Source video changed; create a new movie project")
 
     def ordered(self):
-        return sorted(self.lines, key=lambda line: (line.start_ms, line.number, line.id))
+        return sorted(self.lines, key=lambda line: (line.start_ms is None, line.start_ms or 0, line.number, line.id))
+
+    def placed(self):
+        return [line for line in self.ordered() if line.start_ms is not None]
 
     def save(self):
         self.assign_numbers()
@@ -215,8 +218,48 @@ class Project:
         self.lines.append(line)
         return line
 
+    def import_bundle(self, directory):
+        """Update matching tags, keep times and IDs; new tags start unplaced."""
+        from .tutorial import read_bundle
+        rows = read_bundle(directory)
+        before = self.lines[:]
+        next_before = self.next_number
+        by_number = {line.number: line for line in self.lines}
+        updated = []
+        try:
+            for row in rows:
+                n = row["number"]
+                old = by_number.get(n)
+                if old is None:
+                    if n < self.next_number and n < next_before:
+                        raise DirectorError(f"Tag #{n} was previously allocated and deleted; use a new number.")
+                    line = Line(uuid4().hex, None, row["text"], row["voice"], row["speed"], n)
+                    self.lines.append(line)
+                else:
+                    line = replace(old, text=row["text"], voice=row["voice"], speed=row["speed"])
+                    self.lines[self.lines.index(old)] = line
+                self.next_number = max(self.next_number, n+1)
+                line.validate(self.duration_ms)
+                target = self.clip(line)
+                target.parent.mkdir(exist_ok=True)
+                temporary = target.with_name("." + target.name + "." + uuid4().hex)
+                try:
+                    shutil.copyfile(directory / "phrases" / f"{n:03}.wav", temporary)
+                    os.replace(temporary, target)
+                finally:
+                    temporary.unlink(missing_ok=True)
+                updated.append(line)
+            self.save()
+        except BaseException:
+            self.lines = before
+            self.next_number = next_before
+            raise
+        return updated
+
     def timing(self, line):
-        ordered = self.ordered()
+        if line.start_ms is None:
+            raise DirectorError(f"Tag #{line.number} has no timestamp")
+        ordered = self.placed()
         index = next(i for i, item in enumerate(ordered) if item.id == line.id)
         end = ordered[index+1].start_ms if index+1 < len(ordered) else self.duration_ms
         slot = end - line.start_ms
@@ -232,7 +275,7 @@ class Project:
         """Contiguous source ranges with explicitly approved output durations."""
         cursor = 0
         ranges = []
-        ordered = self.ordered()
+        ordered = self.placed()
         for i, line in enumerate(ordered):
             if not line.extra_ms:
                 continue
@@ -250,6 +293,9 @@ class Project:
     def schedule(self):
         if not self.lines:
             raise DirectorError("Add at least one narration line")
+        missing = [f"#{line.number}" for line in self.lines if line.start_ms is None]
+        if missing:
+            raise DirectorError("Assign timestamps to " + ", ".join(missing))
         self.segments()
         rows = []
         offset = 0
@@ -299,7 +345,7 @@ def generate(project, threads=4, selected=None, force=False, renderer=None):
         target.parent.mkdir(exist_ok=True)
         temporary = target.with_name("." + target.name + "." + uuid4().hex)
         try:
-            print(f"Generating {i}/{len(jobs)} at {format_time(line.start_ms)}", flush=True)
+            print(f"Generating {i}/{len(jobs)}: tag #{line.number}", flush=True)
             write_pcm(temporary, renderer(line.text, line.voice, line.speed))
             os.replace(temporary, target)
         finally:

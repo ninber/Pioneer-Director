@@ -16,6 +16,7 @@ from .scenario import parse, DirectorError
 from .playback import load_prepared
 from .diagnostics import worker_error_summary
 from .movie_ui import MovieTab
+from .tutorial import is_performance, parse_tutorial, read_bundle
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MAILBOX = Path.home() / ".local/share/Steam/steamapps/compatdata/526870/pfx/drive_c/users/steamuser/AppData/Local/PioneerDirectorM0"
@@ -119,7 +120,7 @@ class DirectorUI:
 
     def build_scenario(self):
         f = self.stage1
-        self.heading(f, "Write the performance", "Insert a pose at the start of a line, then type its narration. A single silent opening pose is supported. Pauses are seconds.")
+        self.heading(f, "Write the performance", "Write a pose-tagged performance, or plain tutorial narration (one phrase per nonempty line). Use #1, #2, … for permanent tutorial tags.")
         row = ttk.Frame(f)
         row.pack(fill="x")
         self.button(row, "Open…", self.open_scene)
@@ -133,6 +134,7 @@ class DirectorUI:
         self.button(row, "Insert pose", self.insert_pose)
         ttk.Entry(row, textvariable=self.delay, width=6).pack(side="left", padx=(8, 4))
         self.button(row, "Insert pause", self.insert_pause)
+        self.button(row, "Number tutorial lines", self.number_tutorial)
         text_frame = ttk.Frame(f)
         text_frame.pack(fill="both", expand=True)
         self.editor = tk.Text(text_frame, wrap="word", undo=True, font=("TkFixedFont", 12))
@@ -263,7 +265,17 @@ class DirectorUI:
             raise DirectorError("Pause must be a nonnegative decimal.")
         self.editor.insert("insert linestart", f"*Pause {raw}*\n")
 
+    def number_tutorial(self):
+        self.idle()
+        if is_performance(self.text()):
+            raise DirectorError("Pose-tagged performances do not need tutorial numbers.")
+        self.replace_text("\n".join(f"#{row.number} {row.text}" for row in parse_tutorial(self.text())))
+
     def validate(self):
+        if not is_performance(self.text()):
+            rows = parse_tutorial(self.text())
+            self.status.set(f"Valid tutorial: {len(rows)} numbered narration phrases. No poses needed.")
+            return rows
         scene = parse(self.text())
         self.status.set(f"Valid scenario: {len(scene.phrases)} spoken cues; opening pose {'yes' if scene.opening_pose else 'no'}.")
         return scene
@@ -281,7 +293,7 @@ class DirectorUI:
         return directory, scene
 
     def generated(self, output, signature):
-        load_prepared(output)
+        self.validate_take(output)
         self.prepared = output
         self.generated_signature = signature
         if signature == self.signature():
@@ -310,6 +322,8 @@ class DirectorUI:
         self.idle()
         exe = self.tts_executable()
         self.invalidate()
+        if not is_performance(self.text()):
+            self.number_tutorial()
         directory, scene = self.snapshot()
         output = directory / "prepared"
         signature = self.signature()
@@ -320,6 +334,8 @@ class DirectorUI:
 
     def import_audio(self):
         self.idle()
+        if not is_performance(self.text()):
+            raise DirectorError("WAV + anchors is for pose scripts. Generate tutorial narration or use Stage 4.")
         wav = filedialog.askopenfilename(title="Select PCM WAV", filetypes=[("WAV", "*.wav")])
         if not wav:
             return
@@ -334,10 +350,17 @@ class DirectorUI:
                      "--audio", wav, "--anchors", anchors, "--output", str(output),
                      "--lead-ms", self.lead.get()], "Import", lambda: self.generated(output, signature))
 
+    @staticmethod
+    def validate_take(output):
+        if (output / "tutorial.json").is_file():
+            read_bundle(output)
+        else:
+            load_prepared(output)
+
     def current_take(self):
         if self.prepared is None or self.generated_signature != self.signature():
             raise DirectorError("Generate or import narration for the current scenario and settings first.")
-        load_prepared(self.prepared)
+        self.validate_take(self.prepared)
         return self.prepared
 
     def preview(self):
@@ -351,6 +374,11 @@ class DirectorUI:
     def approve(self):
         self.idle()
         self.approved = self.current_take()
+        if (self.approved / "tutorial.json").is_file():
+            self.tabs.select(self.stage4)
+            self.narration_status.set("Tutorial narration ready for movie timing, not game recording.")
+            self.status.set("Open your movie and click Use Stage 2 narration.")
+            return
         self.tabs.select(self.stage3)
         self.narration_status.set("Narration approved. Ready for performance.")
         self.status.set("Narration approved. Prepare the game and start recording manually.")
@@ -358,6 +386,8 @@ class DirectorUI:
     def record(self):
         self.idle()
         output = self.current_take()
+        if (output / "tutorial.json").is_file():
+            raise DirectorError("Tutorial narration belongs in Stage 4, not game recording.")
         if output != self.approved:
             raise DirectorError("Approve the current narration before recording.")
         if not messagebox.askokcancel("Record performance", "Is the game in decoupled Photo Mode, UI hidden, and Steam recording ready?", parent=self.root):

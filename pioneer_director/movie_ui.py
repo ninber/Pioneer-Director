@@ -38,6 +38,10 @@ class MovieTab:
         for label, command in (("Open video…", self.new), ("Open project…", self.open_project),
                                ("Import timestamps…", self.import_script), ("Show source video", self.show_source)):
             app.button(row, label, command)
+        row = ttk.Frame(frame)
+        row.pack(fill="x")
+        app.button(row, "Use Stage 2 narration", self.import_current)
+        app.button(row, "Open narration bundle…", self.import_saved)
         ttk.Label(frame, textvariable=self.source_label, wraplength=860).pack(anchor="w")
         row = ttk.Frame(frame)
         row.pack(fill="x", pady=(2, 0))
@@ -115,7 +119,7 @@ class MovieTab:
 
     def load_editor(self, line):
         self.selected = line.id if line else None
-        self.edit_time.set(format_time(line.start_ms) if line else "0.000")
+        self.edit_time.set(format_time(line.start_ms) if line and line.start_ms is not None else "")
         self.voice.set(line.voice if line else "bm_george")
         self.speed.set(str(line.speed) if line else "1.0")
         self.text.delete("1.0", "end")
@@ -125,7 +129,8 @@ class MovieTab:
 
     def draft(self):
         line = self.line()
-        value = replace(line, start_ms=parse_time(self.edit_time.get()),
+        raw = self.edit_time.get().strip()
+        value = replace(line, start_ms=parse_time(raw) if raw else None,
                         text=self.text.get("1.0", "end-1c").strip(),
                         voice=self.voice.get(), speed=float(self.speed.get()))
         value.validate(self.project.duration_ms)
@@ -197,6 +202,32 @@ class MovieTab:
         if path:
             self.set_project(Project.load(Path(path)))
 
+    def import_current(self):
+        self.app.idle()
+        self.import_bundle(self.app.current_take())
+
+    def import_saved(self):
+        self.app.idle()
+        path = filedialog.askdirectory(title="Select prepared tutorial narration folder", parent=self.app.root)
+        if path:
+            self.import_bundle(Path(path))
+
+    def import_bundle(self, path):
+        self.app.idle()
+        self.apply()
+        project = self.require()
+        if not (path / "tutorial.json").is_file():
+            raise DirectorError("Generate plain tutorial narration in Stage 2 first.")
+        if project.lines and not messagebox.askyesno("Import numbered narration",
+                "Update matching numbered tags with Stage 2 text and audio? Existing timestamps, extensions and other tags are retained.",
+                parent=self.app.root):
+            return
+        updated = project.import_bundle(path)
+        first = next((line for line in updated if line.start_ms is None), updated[0])
+        self.load_editor(first)
+        self.refresh()
+        self.app.status.set("Narration imported. Select unplaced tags and assign timestamps; no TTS needed.")
+
     def import_script(self):
         self.app.idle()
         self.apply()
@@ -238,7 +269,10 @@ class MovieTab:
 
     def seek_selected(self):
         self.apply()
-        self.seek(self.line().start_ms)
+        line = self.line()
+        if line.start_ms is None:
+            raise DirectorError("Assign this tag a timestamp first.")
+        self.seek(line.start_ms)
 
     def x_time(self, x):
         width = max(1, self.timeline.winfo_width())
@@ -247,7 +281,7 @@ class MovieTab:
     def seek_click(self, x):
         ms = self.x_time(x)
         width = max(1, self.timeline.winfo_width())
-        near = min(self.project.lines, key=lambda line: abs(line.start_ms-ms), default=None)
+        near = min(self.project.placed(), key=lambda line: abs(line.start_ms-ms), default=None)
         if near is not None and abs(near.start_ms-ms) * width / self.project.duration_ms <= 6:
             self.apply(refresh=False)
             # Applying the current draft can replace this very line.
@@ -286,7 +320,14 @@ class MovieTab:
         self.app.idle()
         self.apply()
         project = self.require()
-        line = project.add(ms, voice=self.app.voice.get(), speed=float(self.app.speed.get()))
+        pending = [line for line in project.ordered() if line.start_ms is None]
+        selected = next((line for line in pending if line.id == self.selected), None)
+        if pending:
+            original = selected or pending[0]
+            line = replace(original, start_ms=ms)
+            project.lines[project.lines.index(original)] = line
+        else:
+            line = project.add(ms, voice=self.app.voice.get(), speed=float(self.app.speed.get()))
         project.save()
         self.load_editor(line)
         self.refresh()
@@ -307,6 +348,9 @@ class MovieTab:
             self.timing_detail.set("Select a marker to see its timing budget.")
             return
         line = self.line()
+        if line.start_ms is None:
+            self.timing_detail.set(f"#{line.number}: assign a timestamp using the playhead or manual time.")
+            return
         try:
             slot, available, required, shortage = self.project.timing(line)
         except (OSError, ValueError):
@@ -369,14 +413,17 @@ class MovieTab:
                 if line.text.strip():
                     try:
                         frames = self.project.clip_frames(line)
-                        slot, available, required, shortage = self.project.timing(line)
-                        state = f"+{shortage/1000:.3f}s over" if shortage else ("Stretched" if line.extra_ms else "Ready")
+                        if line.start_ms is None:
+                            state = "Unplaced"
+                        else:
+                            slot, available, required, shortage = self.project.timing(line)
+                            state = f"+{shortage/1000:.3f}s over" if shortage else ("Stretched" if line.extra_ms else "Ready")
                     except (OSError, ValueError):
                         pass
                 if frames:
                     self.clip_lengths[line.id] = (frames, state)
                 self.table.insert("", "end", iid=line.id, values=(
-                    f"#{line.number}", format_time(line.start_ms), f"{frames/RATE:.2f} s" if frames else "—",
+                    f"#{line.number}", format_time(line.start_ms) if line.start_ms is not None else "Unplaced", f"{frames/RATE:.2f} s" if frames else "—",
                     line.voice, line.text.replace("\n", " "), state))
             if self.selected and self.table.exists(self.selected):
                 self.table.selection_set(self.selected)
@@ -393,7 +440,7 @@ class MovieTab:
             return
         width = max(1, canvas.winfo_width())
         total = self.project.duration_ms
-        for line in self.project.ordered():
+        for line in self.project.placed():
             x = line.start_ms / total * width
             clip = self.clip_lengths.get(line.id)
             color = "#60c9a4" if clip else "#e5aa52"
